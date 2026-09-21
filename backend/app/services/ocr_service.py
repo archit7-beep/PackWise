@@ -3,24 +3,15 @@ ocr_service.py — Member 2: Computer Vision + OCR
 -------------------------------------------------
 Responsibility:
   Accept a list of on-disk image paths, preprocess each one (with auto-deskewing),
-  run EasyOCR with multi-orientation detection, and return the aggregated text + regions.
-
-Output contract:
-  {
-      "full_text": str,
-      "regions": [
-          {
-              "text": str,
-              "confidence": float,
-              "bbox": [x1, y1, x2, y2]
-          },
-          ...
-      ]
-  }
+  run PaddleOCR with multi-orientation detection, and return the aggregated text + regions.
 """
 
 import time
+import os
+import re
+from datetime import datetime, timezone
 from typing import Any
+from collections import Counter
 
 import cv2
 from fastapi.concurrency import run_in_threadpool
@@ -29,107 +20,190 @@ from app.core.exceptions import PackWiseException
 from app.core.logging import logger
 from app.services.image_preprocessor import preprocess_image
 
-_easyocr_reader = None
+_paddleocr_reader = None
 
 def _get_reader():
-    """Lazily initialises and returns the EasyOCR Reader singleton."""
-    global _easyocr_reader
-    if _easyocr_reader is None:
+    """Lazily initialises and returns the PaddleOCR Reader singleton."""
+    global _paddleocr_reader
+    if _paddleocr_reader is None:
         try:
-            import easyocr
+            # Import torch first to avoid shm.dll / libiomp5md.dll conflict with paddle
             import torch
+            import paddle
+            try:
+                # Fix for PaddlePaddle 3.3.0 on Windows crashing with ConvertPirAttribute2RuntimeAttribute
+                paddle.framework.set_flags({'FLAGS_enable_pir_api': 0})
+                paddle.enable_static()
+            except Exception:
+                pass
+                
+            os.environ["FLAGS_use_mkldnn"] = "0"
+            os.environ["FLAGS_enable_pir_api"] = "0"
             
-            use_gpu = torch.cuda.is_available()
+            from paddleocr import PaddleOCR
             
-            if not use_gpu:
-                # CRITICAL FIX for Windows FastAPI ThreadPool contention:
-                # Prevents PyTorch OpenMP from thrashing the CPU, but allows 4 threads for fast inference.
-                torch.set_num_threads(4)
-                torch.set_num_interop_threads(1)
-            
-            logger.info(f"Initialising EasyOCR Reader (first call — loading weights, GPU: {use_gpu})...")
-            _easyocr_reader = easyocr.Reader(
-                lang_list=['en'],
-                gpu=use_gpu,
-                verbose=False
-            )
-            logger.info("EasyOCR Reader ready.")
+            logger.info("Initialising PaddleOCR Reader (first call)...")
+            _paddleocr_reader = PaddleOCR(use_angle_cls=True, lang='en', enable_mkldnn=False)
+            logger.info("PaddleOCR initialized successfully.")
         except ImportError:
             raise PackWiseException(
-                message="EasyOCR is not installed. Run: pip install easyocr",
-                code="OCR_DEPENDENCY_ERROR",
+                message="PaddleOCR is not installed.",
+                code="OCR_DEPENDENCY_MISSING",
                 status_code=500
             )
-    return _easyocr_reader
+    return _paddleocr_reader
 
 
-def _parse_easyocr_output(raw_results: list, min_confidence: float = 0.5) -> list[dict[str, Any]]:
-    """Converts EasyOCR's raw output into flat OCRRegion dictionaries."""
+def _parse_paddleocr_result(result, min_confidence: float = 0.5, image_path: str = "", variant: str = "base") -> list[dict[str, Any]]:
+    """Converts a single PaddleOCR OCRResult object into flat OCRRegion dictionaries."""
+    image_id = os.path.basename(image_path) if image_path else "unknown"
+    timestamp = datetime.now(timezone.utc).isoformat()
     regions = []
-    for item in raw_results:
-        if not item or len(item) < 2:
+    
+    if result is None:
+        return regions
+
+    # PaddleOCR 3.7.0 (PaddleX) returns OCRResult objects with these keys:
+    # rec_texts, rec_scores, rec_polys (all plural)
+    try:
+        texts = result.get("rec_texts") or result.get("rec_text") or []
+        scores = result.get("rec_scores") or result.get("rec_score") or []
+        polys = result.get("rec_polys") or result.get("dt_polys") or []
+    except Exception:
+        return regions
+
+    for i in range(len(texts)):
+        text = str(texts[i]).strip()
+        if not text:
             continue
-
-        if len(item) == 3:
-            bbox_polygon, text, confidence = item
-        else:
-            bbox_polygon, text = item
-            confidence = 1.0 # Paragraph mode doesn't return confidence
-
+        confidence = float(scores[i]) if i < len(scores) else 0.0
+        
         if confidence < min_confidence:
             continue
 
-        xs = [int(pt[0]) for pt in bbox_polygon]
-        ys = [int(pt[1]) for pt in bbox_polygon]
-        bbox = [min(xs), min(ys), max(xs), max(ys)]
+        poly = polys[i] if i < len(polys) else []
+        try:
+            pts = [[int(p[0]), int(p[1])] for p in poly]
+        except Exception:
+            pts = []
+
+        if pts:
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            bbox = [min(xs), min(ys), max(xs), max(ys)]
+        else:
+            bbox = [0, 0, 0, 0]
 
         regions.append({
-            "text": text.strip(),
-            "confidence": round(float(confidence), 4),
-            "bbox": bbox
+            "image_id": image_id,
+            "text": text,
+            "confidence": round(confidence, 4),
+            "bbox": bbox,
+            "polygon": pts,
+            "ocr_engine": "PaddleOCR",
+            "preprocessing_variant": variant,
+            "timestamp": timestamp,
+            "orientation": 0.0
         })
+
     return regions
+
+
+def _parse_paddleocr_output(raw_results: list, min_confidence: float = 0.5, image_path: str = "", variant: str = "base") -> list[dict[str, Any]]:
+    """Converts PaddleOCR's raw output (list of OCRResult objects) into flat OCRRegion dicts."""
+    regions = []
+    if not raw_results:
+        return regions
+    for result in raw_results:
+        regions.extend(_parse_paddleocr_result(result, min_confidence, image_path, variant))
+    return regions
+
+
+def _parse_fragmented_mrp(multi_variant_results: list[str]) -> str | None:
+    """
+    Consensus logic for numeric parsing across multiple OCR variants.
+    Reconstructs fragmented text like "M.R.P. ₹ 2 9 9" into "299".
+    """
+    candidates = []
+    
+    for text in multi_variant_results:
+        # Strip all whitespace for fragmented numeric detection
+        stripped = re.sub(r'\s+', '', text.lower())
+        
+        # Look for rs, mrp, ₹, price followed by numbers
+        m = re.search(r'(?:mrp|m\.r\.p|rs|price|₹)[^\d]*(\d+(?:\.\d{1,2})?)', stripped)
+        if m:
+            candidates.append(m.group(1))
+            continue
+            
+        # If no anchor found but it's purely digits and maybe a dot
+        m2 = re.search(r'(\d+(?:\.\d{1,2})?)', stripped)
+        if m2:
+            # Only consider it if the original text had some indication of MRP or we are confident it's the target crop
+            candidates.append(m2.group(1))
+
+    if candidates:
+        # Return most common candidate
+        counts = Counter(candidates)
+        most_common = counts.most_common(1)[0][0]
+        return f"MRP {most_common} INR"
+        
+    return None
 
 
 class OCRService:
     def _run_ocr_on_image(self, image_path: str, min_confidence: float = 0.5) -> list[dict[str, Any]]:
         """
-        Synchronous OCR execution for a single image with auto-deskewing
-        and multi-orientation fallback.
+        Synchronous OCR execution for a single image with auto-deskewing.
+        PaddleOCR 3.7 (PaddleX) only detects text when given a file path;
+        we preprocess, save to a temp file, then pass the temp path.
         """
-        # 1. Preprocess (EXIF rotation + Auto-deskew + CLAHE contrast)
+        import tempfile
         reader = _get_reader()
+        regions = []
+        tmp_path = None
         try:
             start_pre = time.time()
-            img_array = preprocess_image(image_path, auto_deskew=True)
+            img_bgr = preprocess_image(image_path, auto_deskew=True)
             logger.info(f"[TIMING] preprocess_image took {time.time() - start_pre:.2f} seconds")
-            
+
+            # Save preprocessed image to a temp file (PaddleOCR 3.7 needs a path, not array)
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+                tmp_path = tmp.name
+            cv2.imwrite(tmp_path, img_bgr)
+
             start_base = time.time()
-            # 2. Extract Base Text Regions
-            # Removed min_size limit to allow EasyOCR to read small text natively
-            raw_results = reader.readtext(
-                img_array, 
-                detail=1, 
-                paragraph=True
-            )
-            logger.info(f"[TIMING] base EasyOCR readtext took {time.time() - start_base:.2f} seconds")
-            
+            raw_results = reader.ocr(tmp_path)
+            logger.info(f"[TIMING] base PaddleOCR readtext took {time.time() - start_base:.2f} seconds")
+
             start_parse = time.time()
-            regions = _parse_easyocr_output(raw_results, min_confidence)
+            regions = _parse_paddleocr_output(raw_results, min_confidence, image_path, "base")
             logger.info(f"[TIMING] parsing output took {time.time() - start_parse:.2f} seconds. Found {len(regions)} regions.")
-
-        # Removed Multi-Orientation Auto-Recovery to avoid 60+ second OCR times
-
+        except PackWiseException:
+            raise
         except Exception as e:
-            logger.error(f"EasyOCR inference failed on '{image_path}': {e}")
+            logger.error(f"PaddleOCR inference failed on '{image_path}': {e}")
             raise PackWiseException(
                 message="OCR engine failed during inference.",
                 code="OCR_INFERENCE_ERROR",
                 status_code=500
             )
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
 
         # 4. Targeted High-Resolution OCR for Compliance Fields
-        target_keywords = ['mrp', 'rs', '₹', 'price', 'best before', 'exp', 'use by', 'mfg', 'pkd', 'bno', 'b.no', 'net weight', 'net qty', 'weight', 'qty', 'fssai', 'lic']
+        target_keywords = [
+            'mrp', 'maximum retail price', 'rs', '₹', 'price', 
+            'net quantity', 'net qty', 'weight', 'volume', 
+            'best before', 'use by', 'expiry', 'mfg', 'manufactured', 
+            'pkd', 'packed', 'batch', 'lot', 'consumer care', 'customer care', 
+            'manufacturer', 'importer', 'country of origin', 'email', 'phone', 'address'
+        ]
+        
         target_regions = []
         for r in regions:
             text_lower = r["text"].lower()
@@ -152,18 +226,15 @@ class OCRService:
                 orig_img = _to_rgb(orig_img)
                 orig_bgr = cv2.cvtColor(np.array(orig_img), cv2.COLOR_RGB2BGR)
                 
-                scale_x = orig_img.width / img_array.shape[1]
-                scale_y = orig_img.height / img_array.shape[0]
+                scale_x = orig_img.width / img_bgr.shape[1]
+                scale_y = orig_img.height / img_bgr.shape[0]
                 orig_rgb = cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2RGB)
                 
-                # ── Merge overlapping/nearby bounding boxes into consolidated regions ──
-                # This reduces EasyOCR calls from ~7-15 down to ~2-3.
                 raw_boxes = []
                 for tr in target_regions:
                     x1, y1, x2, y2 = tr["bbox"]
                     w = x2 - x1
                     h = y2 - y1
-                    # Expanded crop area (scaled to high res)
                     cx1 = max(0, int((x1 - w * 0.5) * scale_x))
                     cy1 = max(0, int((y1 - h * 1.0) * scale_y))
                     cx2 = min(orig_img.width, int((x2 + w * 3.0) * scale_x))
@@ -171,7 +242,6 @@ class OCRService:
                     if cx2 > cx1 and cy2 > cy1:
                         raw_boxes.append([cx1, cy1, cx2, cy2])
                 
-                # Merge overlapping boxes greedily
                 def merge_boxes(boxes):
                     if not boxes:
                         return []
@@ -179,7 +249,6 @@ class OCRService:
                     for b in boxes[1:]:
                         found = False
                         for m in merged:
-                            # Check overlap or proximity (within 50px)
                             if (b[0] <= m[2] + 50 and b[2] >= m[0] - 50 and
                                 b[1] <= m[3] + 50 and b[3] >= m[1] - 50):
                                 m[0] = min(m[0], b[0])
@@ -193,40 +262,86 @@ class OCRService:
                     return merged
                 
                 consolidated = merge_boxes(raw_boxes)
-                # Cap at 2 regions to bound OCR time
                 consolidated = consolidated[:2]
                 
                 logger.info(f"Targeted OCR: merged {len(target_regions)} keyword hits into {len(consolidated)} consolidated crops")
                 
-                start_targeted = time.time()
                 for crop_box in consolidated:
                     cx1, cy1, cx2, cy2 = crop_box
                     crop = orig_rgb[cy1:cy2, cx1:cx2]
+                    gray_crop = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
                     
-                    # Enhance contrast — CLAHE only, NO binary threshold
-                    # Binary thresholding destroyed fine text values (digits, ₹ symbols)
-                    try:
-                        gray_crop = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-                        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-                        enhanced_crop = clahe.apply(gray_crop)
-                        final_crop = cv2.cvtColor(enhanced_crop, cv2.COLOR_GRAY2RGB)
-                    except Exception:
-                        final_crop = crop
+                    variants = {}
                     
-                    crop_raw = reader.readtext(final_crop, detail=1, paragraph=False)
-                    crop_regions = _parse_easyocr_output(crop_raw, min_confidence)
+                    # Base
+                    variants["targeted_base"] = crop
                     
-                    for cr in crop_regions:
-                        cx1_c, cy1_c, cx2_c, cy2_c = cr["bbox"]
-                        mapped_bbox = [
-                            int(cx1 / scale_x + cx1_c / scale_x),
-                            int(cy1 / scale_y + cy1_c / scale_y),
-                            int(cx1 / scale_x + cx2_c / scale_x),
-                            int(cy1 / scale_y + cy2_c / scale_y)
-                        ]
-                        cr["bbox"] = mapped_bbox
-                        cr["text"] = f"[TARGETED CROP] {cr['text']}"
-                        regions.append(cr)
+                    # CLAHE
+                    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+                    enhanced_crop = clahe.apply(gray_crop)
+                    variants["targeted_clahe"] = cv2.cvtColor(enhanced_crop, cv2.COLOR_GRAY2RGB)
+                    
+                    # Adaptive Gaussian Thresholding
+                    adaptive_thresh = cv2.adaptiveThreshold(gray_crop, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
+                    variants["targeted_adaptive_thresh"] = cv2.cvtColor(adaptive_thresh, cv2.COLOR_GRAY2RGB)
+                    
+                    # Morphological Closing
+                    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+                    closing = cv2.morphologyEx(adaptive_thresh, cv2.MORPH_CLOSE, kernel)
+                    variants["targeted_morph_close"] = cv2.cvtColor(closing, cv2.COLOR_GRAY2RGB)
+                    
+                    multi_variant_text = []
+                    
+                    for var_name, var_img in variants.items():
+                        crop_tmp = None
+                        try:
+                            import tempfile
+                            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as ctmp:
+                                crop_tmp = ctmp.name
+                            cv2.imwrite(crop_tmp, var_img)
+                            crop_raw = reader.ocr(crop_tmp)
+                            crop_regions = _parse_paddleocr_output(crop_raw, min_confidence, image_path, var_name)
+                            
+                            for cr in crop_regions:
+                                cx1_c, cy1_c, cx2_c, cy2_c = cr["bbox"]
+                                mapped_bbox = [
+                                    int(cx1 / scale_x + cx1_c / scale_x),
+                                    int(cy1 / scale_y + cy1_c / scale_y),
+                                    int(cx1 / scale_x + cx2_c / scale_x),
+                                    int(cy1 / scale_y + cy2_c / scale_y)
+                                ]
+                                cr["bbox"] = mapped_bbox
+                                mapped_polygon = [
+                                    [int(cx1 / scale_x + pt[0] / scale_x), int(cy1 / scale_y + pt[1] / scale_y)]
+                                    for pt in cr["polygon"]
+                                ]
+                                cr["polygon"] = mapped_polygon
+                                cr["text"] = f"[TARGETED CROP] {cr['text']}"
+                                regions.append(cr)
+                                multi_variant_text.append(cr['text'].replace("[TARGETED CROP]", "").strip())
+                        except Exception as e:
+                            logger.warning(f"Targeted high-res OCR variant {var_name} failed: {e}")
+                        finally:
+                            if crop_tmp and os.path.exists(crop_tmp):
+                                try:
+                                    os.unlink(crop_tmp)
+                                except Exception:
+                                    pass
+                    
+                    # Consensus for MRP
+                    consensus_mrp = _parse_fragmented_mrp(multi_variant_text)
+                    if consensus_mrp:
+                        regions.append({
+                            "image_id": os.path.basename(image_path),
+                            "text": f"[TARGETED CROP] {consensus_mrp}",
+                            "confidence": 0.95,
+                            "bbox": [int(cx1 / scale_x), int(cy1 / scale_y), int(cx2 / scale_x), int(cy2 / scale_y)],
+                            "polygon": [],
+                            "ocr_engine": "Numeric Consensus Parser",
+                            "preprocessing_variant": "consensus",
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "orientation": 0.0
+                        })
                         
             except Exception as e:
                 logger.warning(f"Targeted high-res OCR failed (continuing with low-res): {e}")

@@ -18,7 +18,8 @@ Output Contract:
           {
               "text": str,
               "confidence": float,
-              "bbox": [x1, y1, x2, y2]
+              "bbox": [x1, y1, x2, y2],
+              "polygon": [[x1, y1], [x2, y2], [x3, y3], [x4, y4]]
           },
           ...
       ],
@@ -34,7 +35,6 @@ import numpy as np
 import cv2
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
-import easyocr
 
 # Suppress PyTorch dynamic quantization deprecation warnings for cleaner logging
 warnings.filterwarnings("ignore", category=UserWarning, module="torch")
@@ -49,6 +49,7 @@ class OCRRegion(BaseModel):
     text: str
     confidence: float = Field(ge=0.0, le=1.0)
     bbox: List[int] = Field(min_length=4, max_length=4)  # [x1, y1, x2, y2]
+    polygon: List[List[int]] = Field(min_length=4, max_length=4)
 
 
 class OCRResult(BaseModel):
@@ -59,20 +60,17 @@ class OCRResult(BaseModel):
 
 
 # ==========================================================
-# STEP 2: EasyOCR Reader Singleton
+# STEP 2: PaddleOCR Reader Singleton
 # ==========================================================
 
 _reader = None
 
-def get_reader() -> easyocr.Reader:
-    """Initializes EasyOCR Reader once to reuse model weights in memory."""
+def get_reader():
+    """Initializes PaddleOCR Reader once to reuse model weights in memory."""
     global _reader
     if _reader is None:
-        _reader = easyocr.Reader(
-            lang_list=['en'],
-            gpu=False,
-            verbose=False
-        )
+        from paddleocr import PaddleOCR
+        _reader = PaddleOCR(use_angle_cls=True, lang='en')
     return _reader
 
 
@@ -95,35 +93,41 @@ def _score_ocr_results(raw_results: list, min_conf: float = 0.25) -> Tuple[float
     """
     valid_score = 0.0
     high_conf_words = 0
-    for item in raw_results:
-        if not item or len(item) < 3:
+    if not raw_results:
+        return valid_score, high_conf_words
+        
+    results = raw_results[0] if len(raw_results) == 1 and isinstance(raw_results[0], list) else raw_results
+    
+    for item in results:
+        if not item or len(item) < 2:
             continue
-        text = str(item[1]).strip()
-        conf = float(item[2])
-        if conf >= min_conf and len(text) >= 2:
-            # Reward longer words with higher confidence
-            valid_score += len(text) * conf
-            if conf >= 0.4 and len(text) >= 3:
-                high_conf_words += 1
+        try:
+            bbox_polygon, text_info = item
+            text, conf = text_info
+            conf = float(conf)
+            text = str(text).strip()
+            
+            if conf >= min_conf and len(text) >= 2:
+                valid_score += len(text) * conf
+                if conf >= 0.4 and len(text) >= 3:
+                    high_conf_words += 1
+        except Exception:
+            continue
     return valid_score, high_conf_words
 
 
 def detect_and_normalize_orientation(
     img_rgb: np.ndarray, 
-    reader: easyocr.Reader,
+    reader,
     max_preview_dim: int = 360
 ) -> Tuple[np.ndarray, int]:
     """
     Checks if the image is oriented normally (0°).
     If not, evaluates candidate rotations (90°, 180°, 270°) on a fast downsampled
     thumbnail and rotates the original image to normal upright orientation.
-    
-    Returns:
-        (oriented_img_rgb, detected_rotation_angle)
     """
     h, w = img_rgb.shape[:2]
     
-    # 1. Create lightweight thumbnail for fast orientation evaluation
     scale = min(1.0, max_preview_dim / max(h, w))
     if scale < 1.0:
         preview = cv2.resize(
@@ -135,10 +139,13 @@ def detect_and_normalize_orientation(
         preview = img_rgb
 
     # 2. Fast-path check at 0° (Normal / Upright)
-    res_0 = reader.readtext(preview, detail=1, paragraph=False, batch_size=4, low_text=0.4)
+    try:
+        res_0 = reader.ocr(preview, cls=True)
+    except TypeError:
+        res_0 = reader.ocr(preview)
+        
     score_0, high_conf_0 = _score_ocr_results(res_0)
 
-    # If 0° is already upright and readable (>=3 solid words or high total score), return immediately
     if high_conf_0 >= 3 and score_0 > 5.0:
         return img_rgb, 0
 
@@ -154,7 +161,11 @@ def detect_and_normalize_orientation(
 
     for deg, rot_code in candidate_rotations:
         rot_preview = cv2.rotate(preview, rot_code)
-        rot_res = reader.readtext(rot_preview, detail=1, paragraph=False, batch_size=4, low_text=0.4)
+        try:
+            rot_res = reader.ocr(rot_preview, cls=True)
+        except TypeError:
+            rot_res = reader.ocr(rot_preview)
+            
         rot_score, _ = _score_ocr_results(rot_res)
         if rot_score > best_score:
             best_score = rot_score
@@ -178,15 +189,11 @@ def detect_and_normalize_orientation(
 # ==========================================================
 
 def _deskew_image(img_bgr: np.ndarray, max_angle: float = 45.0) -> np.ndarray:
-    """
-    Detects dominant text slant angle on upright image and rotates flat (-45° to +45°).
-    """
     try:
         gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
         blur = cv2.GaussianBlur(gray, (5, 5), 0)
         thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
 
-        # Morphological dilation along horizontal axis to merge characters into text lines
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (30, 3))
         dilated = cv2.dilate(thresh, kernel, iterations=2)
 
@@ -227,7 +234,6 @@ def _deskew_image(img_bgr: np.ndarray, max_angle: float = 45.0) -> np.ndarray:
 
 
 def _enhance_contrast(img_bgr: np.ndarray) -> np.ndarray:
-    """Applies CLAHE adaptive contrast enhancement across channels."""
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     channels = cv2.split(img_bgr)
     enhanced = [clahe.apply(ch) for ch in channels]
@@ -239,26 +245,37 @@ def _enhance_contrast(img_bgr: np.ndarray) -> np.ndarray:
 # ==========================================================
 
 def _parse_raw_results(raw_results: list, min_confidence: float) -> List[Dict[str, Any]]:
-    """Converts EasyOCR raw polygon outputs into bounding box dictionaries."""
     regions = []
-    for item in raw_results:
-        if not item or len(item) < 3:
+    if not raw_results:
+        return regions
+        
+    results = raw_results[0] if len(raw_results) == 1 and isinstance(raw_results[0], list) else raw_results
+    
+    for item in results:
+        if not item or len(item) < 2:
             continue
 
-        bbox_polygon, text, confidence = item
-        text = str(text).strip()
-        if not text or confidence < min_confidence:
+        try:
+            bbox_polygon, text_info = item
+            text, confidence = text_info
+            text = str(text).strip()
+            confidence = float(confidence)
+            
+            if not text or confidence < min_confidence:
+                continue
+
+            xs = [int(pt[0]) for pt in bbox_polygon]
+            ys = [int(pt[1]) for pt in bbox_polygon]
+            bbox = [min(xs), min(ys), max(xs), max(ys)]
+
+            regions.append({
+                "text": text,
+                "confidence": round(confidence, 4),
+                "bbox": bbox,
+                "polygon": [[int(pt[0]), int(pt[1])] for pt in bbox_polygon]
+            })
+        except Exception:
             continue
-
-        xs = [int(pt[0]) for pt in bbox_polygon]
-        ys = [int(pt[1]) for pt in bbox_polygon]
-        bbox = [min(xs), min(ys), max(xs), max(ys)]
-
-        regions.append({
-            "text": text,
-            "confidence": round(float(confidence), 4),
-            "bbox": bbox
-        })
 
     # Sort in natural reading order: top-to-bottom (row bins), left-to-right
     regions.sort(key=lambda r: (r["bbox"][1] // 20, r["bbox"][0]))
@@ -271,13 +288,6 @@ def extract_ocr_data(
     auto_orient: bool = True,
     auto_deskew: bool = True
 ) -> Dict[str, Any]:
-    """
-    High-performance OCR text extraction pipeline:
-      1. Loads image & fixes EXIF sensor metadata.
-      2. Checks if oriented normally; if not, re-orients image to normal (0, 90, 180, 270).
-      3. Applies fine morphological auto-deskewing and CLAHE contrast enhancement.
-      4. Performs fast single-pass text detection and reading-order structuring.
-    """
     if isinstance(image_paths, str):
         image_paths = [image_paths]
 
@@ -290,31 +300,26 @@ def extract_ocr_data(
             raise FileNotFoundError(f"Image not found at path: {path}")
 
         try:
-            # 1. Load image and apply EXIF orientation
             pil_img = Image.open(path)
             pil_img = _apply_exif_rotation(pil_img)
             if pil_img.mode != "RGB":
                 pil_img = pil_img.convert("RGB")
             img_rgb = np.array(pil_img)
 
-            # 2. Check and normalize coarse orientation (0°, 90°, 180°, 270°)
             if auto_orient:
                 img_rgb, applied_orientation = detect_and_normalize_orientation(img_rgb, reader)
 
-            # 3. Fine auto-deskewing on upright image & contrast enhancement
             img_bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
             if auto_deskew:
                 img_bgr = _deskew_image(img_bgr)
             img_bgr_enhanced = _enhance_contrast(img_bgr)
             final_rgb = cv2.cvtColor(img_bgr_enhanced, cv2.COLOR_BGR2RGB)
 
-            # 4. Fast, single-pass OCR text detection
-            raw_results = reader.readtext(
-                final_rgb, 
-                detail=1, 
-                paragraph=False,
-                batch_size=8
-            )
+            try:
+                raw_results = reader.ocr(final_rgb, cls=True)
+            except TypeError:
+                raw_results = reader.ocr(final_rgb)
+                
             regions = _parse_raw_results(raw_results, min_confidence)
             all_regions.extend(regions)
 

@@ -31,30 +31,62 @@ def _normalise_date(raw):
         return f"{m.group(2)}/{m.group(1)}"
     return raw.strip()
 
+def _get_val(obs) -> str:
+    """Safely extracts the string value from a FieldObservation or primitive."""
+    if not obs:
+        return ""
+    # If it's a FieldObservation object
+    if hasattr(obs, 'value'):
+        return str(obs.value) if obs.value is not None else ""
+    return str(obs)
+
+def _get_conf(obs, default_conf: float) -> float:
+    if not obs:
+        return default_conf
+    if hasattr(obs, 'confidence'):
+        return float(obs.confidence)
+    return default_conf
+
+def _get_bbox(obs) -> list | None:
+    if not obs:
+        return None
+    if hasattr(obs, 'bbox'):
+        return obs.bbox
+    return None
 
 def _map_to_engine_fields(data: ExtractedProductData) -> dict:
     m = data.metrology
-    qty_val, qty_unit = _parse_net_quantity(m.net_quantity)
-    conf = data.confidence_score if data.confidence_score > 0 else 1.0
+    default_conf = data.confidence_score if data.confidence_score > 0 else 1.0
 
-    def f(value):
-        return {"value": value, "confidence": conf, "bbox": None}
+    qty_val_str = _get_val(m.net_quantity)
+    qty_val, qty_unit = _parse_net_quantity(qty_val_str)
 
-    manufacturer_combined = m.manufacturer_details or m.packer_details or m.importer_details or ""
+    def f(obs, custom_val=None):
+        val = custom_val if custom_val is not None else _get_val(obs)
+        return {
+            "value": val, 
+            "confidence": _get_conf(obs, default_conf), 
+            "bbox": _get_bbox(obs)
+        }
+
+    mfr_str = _get_val(m.manufacturer_details) or _get_val(m.packer_details) or _get_val(m.importer_details) or ""
+    # Use the first one that exists to pull confidence/bbox
+    mfr_obs = m.manufacturer_details or m.packer_details or m.importer_details
 
     fields = {
-        "manufacturer_name_address": f(manufacturer_combined),
-        "generic_name": f(m.generic_name_of_commodity or ""),
-        "net_quantity": f(qty_val),
-        "net_quantity_unit": f(qty_unit),
-        "mrp": f(m.mrp if m.mrp is not None else ""),
-        "mfg_month_year": f(_normalise_date(m.mfg_date)),
-        "best_before": f(m.best_before if m.best_before is not None else ""),
-        "consumer_care": f(m.consumer_care_contact or ""),
-        "country_of_origin": f(m.country_of_origin or ""),
+        "manufacturer_name_address": f(mfr_obs, custom_val=mfr_str),
+        "generic_name": f(m.generic_name_of_commodity),
+        "net_quantity": f(m.net_quantity, custom_val=qty_val),
+        "net_quantity_unit": f(m.net_quantity, custom_val=qty_unit),
+        "mrp": f(m.mrp),
+        "mfg_month_year": f(m.mfg_date, custom_val=_normalise_date(_get_val(m.mfg_date))),
+        "best_before": f(m.best_before),
+        "consumer_care": f(m.consumer_care_contact),
+        "country_of_origin": f(m.country_of_origin),
     }
+    
     if data.packaging:
-        fields["fssai_license_number"] = f(data.packaging.fssai_license_number or "")
+        fields["fssai_license_number"] = f(data.packaging.fssai_license_number)
 
     return fields
 

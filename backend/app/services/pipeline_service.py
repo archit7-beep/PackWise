@@ -75,13 +75,19 @@ class PipelineService:
 
                 # Log field sources
                 m = verified_data.metrology
+                
+                def _get_val(obs):
+                    if hasattr(obs, 'value'):
+                        return obs.value
+                    return obs
+                    
                 src_log_parts = [
-                    f"MRP={m.mrp}(src={field_sources.get('mrp', '?')})",
-                    f"BB={m.best_before}(src={field_sources.get('best_before', '?')})",
-                    f"NetQty={m.net_quantity}(src={field_sources.get('net_quantity', '?')})",
-                    f"Mfr={bool(m.manufacturer_details)}(src={field_sources.get('manufacturer_details', '?')})",
+                    f"MRP={_get_val(m.mrp)}(src={field_sources.get('mrp', '?')})",
+                    f"BB={_get_val(m.best_before)}(src={field_sources.get('best_before', '?')})",
+                    f"NetQty={_get_val(m.net_quantity)}(src={field_sources.get('net_quantity', '?')})",
+                    f"Mfr={bool(_get_val(m.manufacturer_details))}(src={field_sources.get('manufacturer_details', '?')})",
                 ]
-                fssai_val = verified_data.packaging.fssai_license_number if verified_data.packaging else None
+                fssai_val = _get_val(verified_data.packaging.fssai_license_number) if verified_data.packaging else None
                 src_log_parts.append(
                     f"FSSAI={fssai_val}(src={field_sources.get('fssai_license_number', '?')})"
                 )

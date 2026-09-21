@@ -34,71 +34,69 @@ def _to_rgb(img: Image.Image) -> Image.Image:
         img = img.convert("RGB")
     return img
 
+def estimate_blur(img_gray: np.ndarray) -> float:
+    """Estimates the blur of an image using the variance of the Laplacian."""
+    return cv2.Laplacian(img_gray, cv2.CV_64F).var()
 
-def _deskew_image(img_bgr: np.ndarray, max_angle: float = 45.0) -> np.ndarray:
+def estimate_glare(img_bgr: np.ndarray) -> float:
     """
-    Detects the dominant text line slant angle and deskews the image flat.
-    Uses morphological dilation to merge text into lines, then computes minAreaRect.
+    Estimates the percentage of glare (overexposed regions).
+    Returns the percentage of pixels that are highly saturated and bright.
     """
-    try:
-        gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+    _, _, v = cv2.split(hsv)
+    glare_mask = cv2.threshold(v, 220, 255, cv2.THRESH_BINARY)[1]
+    glare_ratio = cv2.countNonZero(glare_mask) / (img_bgr.shape[0] * img_bgr.shape[1])
+    return glare_ratio
+
+def estimate_contrast(img_gray: np.ndarray) -> float:
+    """Estimates contrast using standard deviation of pixel intensities."""
+    return img_gray.std()
+
+def _detect_skew_angle(img_bgr: np.ndarray) -> float:
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+    
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (30, 3))
+    dilated = cv2.dilate(thresh, kernel, iterations=2)
+    
+    contours, _ = cv2.findContours(dilated, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    angles = []
+    for c in contours:
+        if cv2.contourArea(c) < 500:
+            continue
+        min_rect = cv2.minAreaRect(c)
+        angle = min_rect[-1]
         
-        # Invert and threshold to isolate high-contrast packaging text
-        blur = cv2.GaussianBlur(gray, (5, 5), 0)
-        thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+        if angle < -45:
+            angle = -(90 + angle)
+        elif angle > 45:
+            angle = 90 - angle
+            
+        if abs(angle) <= 45.0 and abs(angle) > 0.5:
+            angles.append(angle)
+            
+    if not angles:
+        return 0.0
+    
+    return float(np.median(angles))
 
-        # Morphological operation to connect text characters into lines
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (30, 3))
-        dilated = cv2.dilate(thresh, kernel, iterations=2)
 
-        # Find text block contours
-        contours, _ = cv2.findContours(dilated, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-        
-        angles = []
-        for c in contours:
-            # Filter out tiny noise contours
-            if cv2.contourArea(c) < 500:
-                continue
-            min_rect = cv2.minAreaRect(c)
-            angle = min_rect[-1]
-
-            # Normalize OpenCV angle format (-90 to 0 or 0 to 90 depending on CV2 version)
-            if angle < -45:
-                angle = -(90 + angle)
-            elif angle > 45:
-                angle = 90 - angle
-
-            if abs(angle) <= max_angle and abs(angle) > 0.5:
-                angles.append(angle)
-
-        if not angles:
-            return img_bgr
-
-        # Calculate median angle to reject outliers
-        median_angle = float(np.median(angles))
-        
-        if abs(median_angle) < 0.8:
-            # Angle is negligible; skip rotation
-            return img_bgr
-
-        logger.info(f"Auto-deskewing image by {median_angle:.2f} degrees")
-        
-        # Rotate image around center with high-quality cubic interpolation
-        (h, w) = img_bgr.shape[:2]
-        center = (w // 2, h // 2)
-        M = cv2.getRotationMatrix2D(center, median_angle, 1.0)
-        deskewed = cv2.warpAffine(
-            img_bgr, 
-            M, 
-            (w, h), 
-            flags=cv2.INTER_CUBIC, 
-            borderMode=cv2.BORDER_REPLICATE
-        )
-        return deskewed
-
-    except Exception as e:
-        logger.debug(f"Deskewing skipped due to error: {e}")
-        return img_bgr
+def _deskew_image(img_bgr: np.ndarray, angle: float) -> np.ndarray:
+    """Rotates the image by the given angle."""
+    logger.info(f"Auto-deskewing image by {angle:.2f} degrees")
+    (h, w) = img_bgr.shape[:2]
+    center = (w // 2, h // 2)
+    M = cv2.getRotationMatrix2D(center, angle, 1.0)
+    deskewed = cv2.warpAffine(
+        img_bgr, 
+        M, 
+        (w, h), 
+        flags=cv2.INTER_CUBIC, 
+        borderMode=cv2.BORDER_REPLICATE
+    )
+    return deskewed
 
 
 def rotate_image_fixed(img_bgr: np.ndarray, degrees: int) -> np.ndarray:
@@ -137,23 +135,31 @@ def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
     # 1. Correct EXIF phone camera rotation
     img = _apply_exif_rotation(img)
 
-    # 1.5 Resize image to speed up OCR (max 1000px dimension)
-    # 1500px was tested but made OCR 3x slower (99s vs 31s). Not worth it.
-    img.thumbnail((1000, 1000), Image.Resampling.LANCZOS)
-
     # 2. Normalize color mode to RGB
     img = _to_rgb(img)
 
     # Convert to OpenCV BGR
     img_bgr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+    img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+
+    # Calculate metrics
+    blur_score = estimate_blur(img_gray)
+    glare_ratio = estimate_glare(img_bgr)
+    contrast_score = estimate_contrast(img_gray)
+
+    logger.debug(f"Metrics - Blur: {blur_score:.2f}, Glare: {glare_ratio:.4f}, Contrast: {contrast_score:.2f}")
 
     # 3. Auto-deskew tilted packaging
     if auto_deskew:
-        img_bgr = _deskew_image(img_bgr)
+        skew_angle = _detect_skew_angle(img_bgr)
+        if abs(skew_angle) > 1.0:
+            img_bgr = _deskew_image(img_bgr, skew_angle)
 
-    # 4. Enhance contrast with CLAHE
-    img_bgr_enhanced = _enhance_contrast(img_bgr)
+    # 4. Enhance contrast conditionally
+    # Apply CLAHE if contrast is low (<50) or if there is excessive glare that might wash out text
+    if contrast_score < 55.0 or glare_ratio > 0.05:
+        logger.info("Applying CLAHE contrast enhancement due to image metrics.")
+        img_bgr = _enhance_contrast(img_bgr)
 
-    # Convert back to standard RGB for EasyOCR
-    img_rgb = cv2.cvtColor(img_bgr_enhanced, cv2.COLOR_BGR2RGB)
-    return img_rgb
+    # PaddleOCR expects BGR format (equivalent to cv2.imread output)
+    return img_bgr

@@ -13,7 +13,8 @@ python-multipart>=0.0.9
 PyYAML>=6.0.1
 
 # Computer Vision + OCR Dependencies
-easyocr>=1.7.2
+paddlepaddle>=3.3.0
+paddleocr>=3.7.0
 opencv-python-headless>=4.9.0.80
 Pillow>=10.3.0
 numpy>=1.26.0
