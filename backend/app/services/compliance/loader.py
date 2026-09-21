@@ -2,6 +2,8 @@
 Loads rules/*.yaml into typed RuleSchema/ExemptionSchema objects, and runs
 each rule's embedded test_cases immediately -- so a rule that would silently
 misfire during a demo instead crashes at import time with a clear message.
+This also gives Ajinkya a ready-made accuracy check for the rules layer
+specifically (separate from OCR/extraction accuracy).
 """
 
 from __future__ import annotations
@@ -49,12 +51,13 @@ def load_exemptions(rules_dir: Path = RULES_DIR) -> list[ExemptionSchema]:
 
 
 def _run_self_tests(rules: list[RuleSchema]) -> None:
-    from .validator import evaluate_single_rule
+    # Imported lazily to avoid a circular import (validator imports loader).
+    from .validator import evaluate_rule_dispatch
 
     failures = []
     for rule in rules:
         for tc in rule.test_cases:
-            status, *_ = evaluate_single_rule(rule, tc.fields)
+            status, *_ = evaluate_rule_dispatch(rule, tc.fields)
             if status != tc.expect_status:
                 failures.append(
                     f"{rule.id} :: test '{tc.name}' expected status="

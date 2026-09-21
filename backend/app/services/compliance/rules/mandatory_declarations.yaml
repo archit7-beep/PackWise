@@ -1,13 +1,19 @@
+# Rule 6 — Declarations to be made on every package
+# See docs/architecture/compliance_rules_reference.md for full legal basis.
+
 - id: LMPC-R6-1A-MFR
   rule_ref: "Rule 6(1)(a)"
   act_basis: "Legal Metrology Act, 2009 — Section 18"
   title: "Manufacturer / packer / importer name and address"
   category: mandatory_declaration
-  description: "The package must declare the name and complete address of the manufacturer (and packer, if different; importer for imported goods)."
+  description: >
+    The package must declare the name and complete address of the manufacturer
+    (and packer, if different; importer for imported goods).
   default_severity: critical
   applies_to_categories: ["all"]
   exemption_refs: ["LMPC-EXEMPT-R26"]
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "field_present_non_empty"
   field: "manufacturer_name_address"
   fix_example: "Fresh Glow Pvt Ltd, Plot 12 MIDC, Pune, Maharashtra 411019"
@@ -36,6 +42,7 @@
   applies_to_categories: ["all"]
   exemption_refs: ["LMPC-EXEMPT-R26"]
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "field_present_non_empty"
   field: "generic_name"
   fix_example: "Toilet Soap"
@@ -54,11 +61,14 @@
   rule_ref: "Rule 6(1) read with Rule 8 (standard units) and Rule 11 (exclusions)"
   title: "Net quantity in standard units"
   category: net_quantity
-  description: "Net quantity in standard units of weight/measure/number; packaging weight excluded (Rule 11)."
+  description: >
+    Net quantity in standard units of weight/measure/number; packaging
+    weight excluded (Rule 11).
   default_severity: critical
   applies_to_categories: ["all"]
   exemption_refs: ["LMPC-EXEMPT-R26", "LMPC-EXEMPT-BULK"]
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "net_quantity_standard_unit"
   field: "net_quantity"
   params:
@@ -79,14 +89,17 @@
   rule_ref: "Rule 6(1)(e)"
   title: "Maximum Retail Price inclusive of all taxes"
   category: mandatory_declaration
-  description: "MRP inclusive of all taxes; cannot be altered once printed (Rule 18(5)/(6)); no sale above MRP (Rule 18(2))."
+  description: >
+    MRP inclusive of all taxes; cannot be altered once printed (Rule 18(5)/(6));
+    no sale above MRP (Rule 18(2)).
   default_severity: critical
   applies_to_categories: ["all"]
   exemption_refs: ["LMPC-EXEMPT-R26"]
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "field_present_numeric_positive"
   field: "mrp"
-  fix_example: "MRP Rs.199 (incl. of all taxes)"
+  fix_example: "MRP ₹199 (incl. of all taxes)"
   penalty_tiers:
     first_offence_max: 25000
     basis: "Section 36(1), LM Act 2009"
@@ -107,6 +120,7 @@
   applies_to_categories: ["all"]
   exemption_refs: ["LMPC-EXEMPT-R26", "LMPC-EXEMPT-PSU-MFGDATE"]
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "field_present_date"
   field: "mfg_month_year"
   fix_example: "03/2026"
@@ -130,6 +144,7 @@
   applies_to_categories: ["all"]
   exemption_refs: ["LMPC-EXEMPT-R26"]
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "field_present_non_empty"
   field: "consumer_care"
   fix_example: "Fresh Glow Pvt Ltd, 1800-000-1111, care@freshglow.example"
@@ -153,6 +168,7 @@
   applies_to_categories: ["imported"]
   exemption_refs: []
   effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
   validation_type: "field_present_non_empty"
   field: "country_of_origin"
   fix_example: "Made in Vietnam"

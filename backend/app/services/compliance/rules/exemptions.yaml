@@ -1,3 +1,6 @@
+# Rule 26 general exemptions + bulk-package exemption.
+# Checked BEFORE mandatory_declarations.yaml / ecommerce.yaml rules run.
+
 - id: LMPC-EXEMPT-R26
   rule_ref: "Rule 26"
   title: "General exemptions"
@@ -24,6 +27,9 @@
   conditions:
     - key: "net_weight_kg_gt_25_or_volume_l_gt_25"
       description: "Net weight > 25kg or volume > 25L"
+      override_threshold_kg:
+        cement: 50
+        fertiliser: 50
 
 - id: LMPC-EXEMPT-PSU-MFGDATE
   rule_ref: "Rule 6(1)(f) — carve-out"
