@@ -37,7 +37,7 @@ class NLPService:
 
     # ── Best Before / Expiry ─────────────────────────────────────────────
     _BB_PATTERNS = [
-        re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d+\s*(?:months?|days?|years?)\s*from\s*(?:mfg|manufacture|manufacturing|packaging|pack))'),
+        re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d+\s*(?:months?|days?|years?)\s*from\s*(?:mfg|manufacture|manufacturing|packaging|pack|manufactured))'),
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d+\s*(?:months?|days?|years?))'),
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4})'),
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d{1,2}(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{2,4})'),
@@ -56,8 +56,7 @@ class NLPService:
     # ── Net Quantity & Volume ─────────────────────────────────────────────────────
     _NET_QTY_PATTERNS = [
         re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content))\s*[:/\-\.\?;]?\s*(\d+(?:\.\d+)?\s*(?:g|gm|gms|kg|ml|l|ltr|litre|litres|pieces?|pcs?|nos?))\b'),
-        re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content))\s*[^a-zA-Z]*?(\d+(?:\.\d+)?\s*(?:g|gm|gms|kg|ml|l|ltr))\b'),
-        re.compile(r'(?i)\b(\d+(?:\.\d+)?\s*(?:g|gm|gms|kg|ml|l|ltr|litre|litres))\b'),
+        re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content))\s*[^a-zA-Z]*?(\d+(?:\.\d+)?\s*(?:g|gm|gms|kg|ml|l|ltr))\b')
     ]
     
     _VOLUME_PATTERNS = [
@@ -66,7 +65,7 @@ class NLPService:
 
     # ── Manufacturer ─────────────────────────────────────────────────────
     _MFR_PATTERNS = [
-        re.compile(r'(?i)(?:mfg\.?d?\s*(?:by|at)?|manufactured\s*by|mfr\.?)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)'),
+        re.compile(r'(?i)(?:mfg\.?d?\s*(?:by|at)?|manufactured\s*by|mfd\.?\s*by|mfr\.?)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)'),
     ]
     _PACKER_PATTERNS = [
         re.compile(r'(?i)(?:packed\s*by|marketed\s*by)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)'),
@@ -91,14 +90,66 @@ class NLPService:
         r'(?i)(?:consumer\s*care|customer\s*care).*?(\+?\d[\d\s\-]{8,})'
     )
 
-    def _search_multiline(self, text: str, patterns: list) -> str | None:
+    def _search_regions(self, regions: list[dict], patterns: list) -> dict | None:
+        """
+        Searches OCR regions for patterns. 
+        Returns dict with value, bbox, and confidence.
+        """
+        if not regions:
+            return None
         for pat in patterns:
-            m = pat.search(text)
-            if m:
-                return m.group(1).strip()
+            for reg in regions:
+                m = pat.search(reg["text"])
+                if m:
+                    return {
+                        "value": m.group(1).strip() if m.groups() else m.group(0).strip(),
+                        "bbox": reg.get("bbox"),
+                        "confidence": reg.get("confidence", 0.9)
+                    }
         return None
         
-    def _find_closest_value_by_bbox(self, anchor_pattern, regions: list[dict], search_direction="right_or_below") -> str | None:
+    def _search_multiline_block(self, regions: list[dict], patterns: list) -> dict | None:
+        """
+        Finds anchor in a region, then appends vertically adjacent regions to capture multi-line blocks.
+        Useful for addresses and manufacturer details.
+        """
+        if not regions:
+            return None
+            
+        for pat in patterns:
+            for reg in regions:
+                m = pat.search(reg["text"])
+                if m:
+                    block_text = m.group(1).strip() if m.groups() else m.group(0).strip()
+                    if not block_text:
+                        block_text = reg["text"]
+                        
+                    block_bbox = list(reg.get("bbox", [0,0,0,0]))
+                    current_bottom = block_bbox[3]
+                    
+                    # Sort remaining regions by Y coordinate
+                    # Ignore duplicate targeted crops to prevent zigzag stitching
+                    others = [r for r in regions if r != reg and r.get("bbox") and r["bbox"][1] >= block_bbox[1] and "[TARGETED CROP]" not in r["text"]]
+                    others.sort(key=lambda r: r["bbox"][1])
+                    
+                    for next_reg in others:
+                        nx1, ny1, nx2, ny2 = next_reg["bbox"]
+                        # If it's roughly left-aligned and directly below
+                        if abs(nx1 - block_bbox[0]) < 150 and 0 < (ny1 - current_bottom) < 80:
+                            block_text += " " + next_reg["text"]
+                            block_bbox[3] = ny2
+                            block_bbox[2] = max(block_bbox[2], nx2)
+                            current_bottom = ny2
+                            
+                    block_text = block_text.replace("[TARGETED CROP] ", "")
+                    return {
+                        "value": block_text,
+                        "bbox": block_bbox,
+                        "confidence": reg.get("confidence", 0.9)
+                    }
+        return None
+        
+    def _find_closest_value_by_bbox(self, anchor_pattern, regions: list[dict], search_direction="right_or_below", validation_pattern=None) -> dict | None:
         """
         Spatial/context-window parsing.
         Finds regions matching the anchor pattern, then searches for adjacent bounding boxes.
@@ -112,66 +163,95 @@ class NLPService:
                 
                 # Check neighbors
                 best_dist = float('inf')
-                best_text = None
+                best_match = None
                 
                 for j, target in enumerate(regions):
                     if i == j:
                         continue
+                        
+                    if validation_pattern and not validation_pattern.search(target["text"]):
+                        continue
+                        
                     tx1, ty1, tx2, ty2 = target["bbox"]
                     
                     # Right neighbor check (roughly same Y, to the right)
-                    if abs(ty1 - ay1) < 20 and tx1 > ax1:
+                    if abs(ty1 - ay1) < 50 and tx1 > ax1:
                         dist = tx1 - ax2
-                        if 0 < dist < 200 and dist < best_dist:
+                        if -20 < dist < 400 and dist < best_dist:
                             best_dist = dist
-                            best_text = target["text"]
+                            best_match = target
                             
                     # Below neighbor check (roughly same X, below)
                     if search_direction == "right_or_below":
-                        if abs(tx1 - ax1) < 50 and ty1 > ay2:
+                        if abs(tx1 - ax1) < 150 and ty1 > ay1:
                             dist = ty1 - ay2
-                            if 0 < dist < 100 and dist < best_dist:
+                            if -20 < dist < 200 and dist < best_dist:
                                 best_dist = dist
-                                best_text = target["text"]
+                                best_match = target
                                 
-                if best_text:
-                    return best_text
+                if best_match:
+                    return {
+                        "value": best_match["text"],
+                        "bbox": best_match["bbox"],
+                        "confidence": best_match["confidence"]
+                    }
         return None
 
-    def _normalize_date(self, date_str: str | None) -> str | None:
+    def _normalize_date(self, date_result: dict | str | None) -> dict | str | None:
         """Normalizes extracted dates to ISO 8601 format."""
-        if not date_str:
+        if not date_result:
             return None
             
+        is_dict = isinstance(date_result, dict)
+        date_str = date_result["value"] if is_dict else date_result
+        
         date_str = date_str.replace("/", "-").replace(".", "-")
-        # Very basic normalizer for the prompt's sake
         try:
-            # 01-07-2025
             if re.match(r'^\d{1,2}-\d{1,2}-\d{4}$', date_str):
                 d = datetime.strptime(date_str, "%d-%m-%Y")
-                return d.strftime("%Y-%m-%d")
-            # 01-JUL-25
+                new_str = d.strftime("%Y-%m-%d")
             elif re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{2}$', date_str, re.IGNORECASE):
                 d = datetime.strptime(date_str, "%d-%b-%y")
-                return d.strftime("%Y-%m-%d")
-            # 07-24 (MM-YY)
+                new_str = d.strftime("%Y-%m-%d")
             elif re.match(r'^\d{1,2}-\d{2}$', date_str):
                 d = datetime.strptime(date_str, "%m-%y")
-                return d.strftime("%Y-%m")
+                new_str = d.strftime("%Y-%m")
+            else:
+                new_str = date_str
         except Exception:
-            pass
-        return date_str
+            new_str = date_str
+            
+        if is_dict:
+            date_result["value"] = new_str
+            return date_result
+        return new_str
 
-    def _create_observation(self, name: str, value: Any, confidence: float = 0.9, unit: str = None) -> FieldObservation | None:
+    def _create_observation(self, name: str, result: Any, unit: str = None) -> FieldObservation | None:
+        """
+        Creates a FieldObservation from a dictionary result (containing bbox/confidence) or primitive value.
+        """
+        if result is None:
+            return None
+            
+        value = result
+        bbox = None
+        confidence = 0.9
+        
+        if isinstance(result, dict) and "value" in result:
+            value = result["value"]
+            bbox = result.get("bbox")
+            confidence = result.get("confidence", 0.9)
+            
         if value is None:
             return None
+            
         return FieldObservation(
             name=name,
-            value=value,
+            value=str(value),
             unit=unit,
             source="OCR_NLP",
             image_id="pipeline",
-            bbox=None,
+            bbox=bbox,
             confidence=confidence,
             observation_status="OBSERVED"
         )
@@ -193,53 +273,107 @@ class NLPService:
         mrp = None
         mrp_match = re.search(r'\[TARGETED CROP\] MRP ([\d\.]+) INR', full)
         if mrp_match:
-            mrp = mrp_match.group(1)
+            # Reconstruct dummy dict since targeted crop is text-based right now
+            mrp = {"value": mrp_match.group(1), "bbox": None, "confidence": 0.95}
         else:
-            mrp = self._search_multiline(full, self._MRP_PATTERNS)
+            mrp = self._search_regions(ocr_regions, self._MRP_PATTERNS)
+            if mrp:
+                # The fast mobile OCR model sometimes merges adjacent PIN codes into the MRP string.
+                # Validate the value to reject anything massive.
+                val_match = re.search(r'(\d+(?:\.\d{1,2})?)', mrp["value"])
+                if val_match and float(val_match.group(1)) > 10000:
+                    mrp = None
             
         # If spatial is available, fallback to spatial for MRP
         if not mrp and ocr_regions:
-            spatial_mrp = self._find_closest_value_by_bbox(re.compile(r'(?i)mrp'), ocr_regions)
+            spatial_mrp = self._find_closest_value_by_bbox(re.compile(r'(?i)mrp'), ocr_regions, validation_pattern=re.compile(r'\d'))
             if spatial_mrp:
-                mrp_match2 = re.search(r'(\d+(?:\.\d{1,2})?)', spatial_mrp)
-                if mrp_match2:
-                    mrp = mrp_match2.group(1)
+                txt = spatial_mrp["value"].lower()
+                # Reject if spatial_mrp text says things like "SEE ON TOP" or is too short
+                if "see on" in txt or "see top" in txt or "see bottom" in txt or len(re.sub(r'[^\d]', '', txt)) < 2:
+                    mrp = None
+                else:
+                    mrp_match2 = re.search(r'(\d+(?:\.\d{1,2})?)', spatial_mrp["value"])
+                    if mrp_match2 and float(mrp_match2.group(1)) > 5 and float(mrp_match2.group(1)) < 100000:
+                        spatial_mrp["value"] = mrp_match2.group(1)
+                        mrp = spatial_mrp
 
-        unit_price = self._search_multiline(full, [self._UNIT_PRICE_PATTERN])
-        best_before = self._search_multiline(full, self._BB_PATTERNS)
+        unit_price = self._search_regions(ocr_regions, [self._UNIT_PRICE_PATTERN])
+        best_before = self._search_regions(ocr_regions, self._BB_PATTERNS)
         
         fssai = None
         for pat in self._FSSAI_PATTERNS:
-            matches = pat.findall(full)
-            if matches:
-                fssai = matches[-1]
+            for reg in (ocr_regions or []):
+                matches = pat.findall(reg["text"])
+                if matches:
+                    fssai = {
+                        "value": matches[-1],
+                        "bbox": reg.get("bbox"),
+                        "confidence": reg.get("confidence", 0.9)
+                    }
+                    break
+            if fssai:
                 break
 
-        net_quantity = self._search_multiline(full, self._NET_QTY_PATTERNS)
-        volume = self._search_multiline(full, self._VOLUME_PATTERNS)
+        net_quantity = self._search_regions(ocr_regions, self._NET_QTY_PATTERNS)
+        if not net_quantity and ocr_regions:
+            qty_anchor = re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content|vol|volume))')
+            qty_val_pattern = re.compile(r'(\d+(?:\.\d+)?\s*(?:g|gm|kg|ml|l))\b', re.IGNORECASE)
+            spatial_qty = self._find_closest_value_by_bbox(qty_anchor, ocr_regions, search_direction="right_or_below", validation_pattern=qty_val_pattern)
+            if spatial_qty:
+                qty_match = qty_val_pattern.search(spatial_qty["value"])
+                if qty_match:
+                    spatial_qty["value"] = qty_match.group(1)
+                    net_quantity = spatial_qty
+
+        volume = self._search_regions(ocr_regions, self._VOLUME_PATTERNS)
         
-        manufacturer = self._search_multiline(full, self._MFR_PATTERNS)
-        packer = self._search_multiline(full, self._PACKER_PATTERNS)
-        importer = self._search_multiline(full, self._IMPORTER_PATTERNS)
+        manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
+        packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
+        importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
         
-        packing_date = self._normalize_date(self._search_multiline(full, self._PKD_DATE_PATTERNS))
-        mfg_date = self._normalize_date(self._search_multiline(full, self._MFG_DATE_PATTERNS))
+        packing_date = self._normalize_date(self._search_regions(ocr_regions, self._PKD_DATE_PATTERNS))
+        mfg_date = self._normalize_date(self._search_regions(ocr_regions, self._MFG_DATE_PATTERNS))
         
-        cc_match = self._CONSUMER_CARE_PATTERN.search(full)
-        consumer_care = cc_match.group(1).strip() if cc_match else None
+        def _search_single_pattern(pattern):
+            for reg in (ocr_regions or []):
+                m = pattern.search(reg["text"])
+                if m:
+                    val = m.group(1).strip() if m.groups() else m.group(0).strip()
+                    return {"value": val, "bbox": reg.get("bbox"), "confidence": reg.get("confidence", 0.9)}
+            return None
+            
+        consumer_care = _search_single_pattern(self._CONSUMER_CARE_PATTERN)
+        email = _search_single_pattern(self._EMAIL_PATTERN)
+        website = _search_single_pattern(self._WEBSITE_PATTERN)
         
-        email_match = self._EMAIL_PATTERN.search(full)
-        email = email_match.group(0).strip() if email_match else None
+        address = self._search_regions(ocr_regions, [self._ADDRESS_PATTERN])
+        country = self._search_regions(ocr_regions, self._COUNTRY_OF_ORIGIN_PATTERNS)
+        lot = self._search_regions(ocr_regions, [self._LOT_PATTERN])
+        barcode = self._search_regions(ocr_regions, [self._BARCODE_PATTERN])
+        licenses = self._search_regions(ocr_regions, [self._LICENSES_PATTERN])
+        # First try explicit keyword
+        brand = self._search_regions(ocr_regions, [self._BRAND_PATTERN])
         
-        website_match = self._WEBSITE_PATTERN.search(full)
-        website = website_match.group(0).strip() if website_match else None
-        
-        address = self._search_multiline(full, [self._ADDRESS_PATTERN])
-        country = self._search_multiline(full, self._COUNTRY_OF_ORIGIN_PATTERNS)
-        lot = self._search_multiline(full, [self._LOT_PATTERN])
-        barcode = self._search_multiline(full, [self._BARCODE_PATTERN])
-        licenses = self._search_multiline(full, [self._LICENSES_PATTERN])
-        brand = self._search_multiline(full, [self._BRAND_PATTERN])
+        # Fallback to known FMCG brands list if no explicit keyword is found
+        if not brand and ocr_regions:
+            known_brands = [
+                "dettol", "dove", "maggi", "lays", "pepsi", "coca-cola", "kurkure", 
+                "haldiram", "britannia", "parle", "nestle", "unilever", "itc", 
+                "godrej", "dabur", "himalaya", "patanjali", "nivea", "garnier", "l'oreal"
+            ]
+            for reg in ocr_regions:
+                txt = reg["text"].lower()
+                for b in known_brands:
+                    if b in txt and len(txt.split()) <= 3:
+                        brand = {
+                            "value": b.capitalize(),
+                            "bbox": reg["bbox"],
+                            "confidence": reg.get("confidence", 0.9)
+                        }
+                        break
+                if brand:
+                    break
 
         # ── Build structured output ──
         metrology = MetrologyData(

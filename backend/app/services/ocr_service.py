@@ -43,7 +43,7 @@ def _get_reader():
             from paddleocr import PaddleOCR
             
             logger.info("Initialising PaddleOCR Reader (first call)...")
-            _paddleocr_reader = PaddleOCR(use_angle_cls=True, lang='en', enable_mkldnn=False)
+            _paddleocr_reader = PaddleOCR(use_textline_orientation=True, lang='en', enable_mkldnn=False)
             logger.info("PaddleOCR initialized successfully.")
         except ImportError:
             raise PackWiseException(
@@ -130,17 +130,16 @@ def _parse_fragmented_mrp(multi_variant_results: list[str]) -> str | None:
         # Strip all whitespace for fragmented numeric detection
         stripped = re.sub(r'\s+', '', text.lower())
         
-        # Look for rs, mrp, ₹, price followed by numbers
-        m = re.search(r'(?:mrp|m\.r\.p|rs|price|₹)[^\d]*(\d+(?:\.\d{1,2})?)', stripped)
+        # Look for rs, mrp, ₹, price followed closely by numbers (max 5 non-digit chars to prevent jumping to address lines)
+        m = re.search(r'(?:mrp|m\.r\.p|rs|price|₹)[^\d]{0,5}(\d+(?:\.\d{1,2})?)', stripped)
         if m:
-            candidates.append(m.group(1))
+            try:
+                val = float(m.group(1))
+                if val > 5 and val < 10000: # reject tiny artifact numbers and massive PIN codes
+                    candidates.append(m.group(1))
+            except ValueError:
+                pass
             continue
-            
-        # If no anchor found but it's purely digits and maybe a dot
-        m2 = re.search(r'(\d+(?:\.\d{1,2})?)', stripped)
-        if m2:
-            # Only consider it if the original text had some indication of MRP or we are confident it's the target crop
-            candidates.append(m2.group(1))
 
     if candidates:
         # Return most common candidate
@@ -235,10 +234,10 @@ class OCRService:
                     x1, y1, x2, y2 = tr["bbox"]
                     w = x2 - x1
                     h = y2 - y1
-                    cx1 = max(0, int((x1 - w * 0.5) * scale_x))
-                    cy1 = max(0, int((y1 - h * 1.0) * scale_y))
-                    cx2 = min(orig_img.width, int((x2 + w * 3.0) * scale_x))
-                    cy2 = min(orig_img.height, int((y2 + h * 4.0) * scale_y))
+                    cx1 = max(0, int((x1 - w * 0.2) * scale_x))
+                    cy1 = max(0, int((y1 - h * 0.5) * scale_y))
+                    cx2 = min(orig_img.width, int((x2 + w * 1.5) * scale_x))
+                    cy2 = min(orig_img.height, int((y2 + h * 1.5) * scale_y))
                     if cx2 > cx1 and cy2 > cy1:
                         raw_boxes.append([cx1, cy1, cx2, cy2])
                 
@@ -266,68 +265,115 @@ class OCRService:
                 
                 logger.info(f"Targeted OCR: merged {len(target_regions)} keyword hits into {len(consolidated)} consolidated crops")
                 
+                all_variant_images = []
+                stitch_metadata = []
+                
                 for crop_box in consolidated:
                     cx1, cy1, cx2, cy2 = crop_box
                     crop = orig_rgb[cy1:cy2, cx1:cx2]
                     gray_crop = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
                     
                     variants = {}
-                    
-                    # Base
                     variants["targeted_base"] = crop
                     
-                    # CLAHE
                     clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
                     enhanced_crop = clahe.apply(gray_crop)
                     variants["targeted_clahe"] = cv2.cvtColor(enhanced_crop, cv2.COLOR_GRAY2RGB)
                     
-                    # Adaptive Gaussian Thresholding
                     adaptive_thresh = cv2.adaptiveThreshold(gray_crop, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
                     variants["targeted_adaptive_thresh"] = cv2.cvtColor(adaptive_thresh, cv2.COLOR_GRAY2RGB)
                     
-                    # Morphological Closing
                     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
                     closing = cv2.morphologyEx(adaptive_thresh, cv2.MORPH_CLOSE, kernel)
                     variants["targeted_morph_close"] = cv2.cvtColor(closing, cv2.COLOR_GRAY2RGB)
                     
-                    multi_variant_text = []
-                    
                     for var_name, var_img in variants.items():
-                        crop_tmp = None
-                        try:
-                            import tempfile
-                            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as ctmp:
-                                crop_tmp = ctmp.name
-                            cv2.imwrite(crop_tmp, var_img)
-                            crop_raw = reader.ocr(crop_tmp)
-                            crop_regions = _parse_paddleocr_output(crop_raw, min_confidence, image_path, var_name)
+                        all_variant_images.append({
+                            "img": var_img,
+                            "meta": (scale_x, scale_y, cx1, cy1, var_name)
+                        })
+
+                if all_variant_images:
+                    padding = 30
+                    max_w = max(item["img"].shape[1] for item in all_variant_images)
+                    total_h = sum(item["img"].shape[0] for item in all_variant_images) + (padding * len(all_variant_images))
+                    
+                    canvas = np.full((total_h, max_w, 3), 255, dtype=np.uint8)
+                    
+                    current_y = 0
+                    for item in all_variant_images:
+                        h, w = item["img"].shape[:2]
+                        canvas[current_y:current_y+h, :w] = item["img"]
+                        
+                        scale_x_c, scale_y_c, cx1_c, cy1_c, var_name_c = item["meta"]
+                        stitch_metadata.append({
+                            "y_start": current_y,
+                            "y_end": current_y + h,
+                            "scale_x": scale_x_c,
+                            "scale_y": scale_y_c,
+                            "cx1": cx1_c,
+                            "cy1": cy1_c,
+                            "var_name": var_name_c
+                        })
+                        current_y += h + padding
+
+                    crop_tmp = None
+                    try:
+                        import tempfile
+                        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as ctmp:
+                            crop_tmp = ctmp.name
+                        cv2.imwrite(crop_tmp, cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR))
+                        
+                        stitch_raw = reader.ocr(crop_tmp)
+                        stitch_regions = _parse_paddleocr_output(stitch_raw, min_confidence, image_path, "stitched")
+                        
+                        multi_variant_text = []
+                        
+                        for cr in stitch_regions:
+                            cx1_s, cy1_s, cx2_s, cy2_s = cr["bbox"]
                             
-                            for cr in crop_regions:
-                                cx1_c, cy1_c, cx2_c, cy2_c = cr["bbox"]
+                            # Find which variant this bbox belongs to
+                            matched_meta = None
+                            for meta in stitch_metadata:
+                                if meta["y_start"] <= cy1_s <= meta["y_end"]:
+                                    matched_meta = meta
+                                    break
+                            
+                            if matched_meta:
+                                local_cy1 = cy1_s - matched_meta["y_start"]
+                                local_cy2 = cy2_s - matched_meta["y_start"]
+                                
                                 mapped_bbox = [
-                                    int(cx1 / scale_x + cx1_c / scale_x),
-                                    int(cy1 / scale_y + cy1_c / scale_y),
-                                    int(cx1 / scale_x + cx2_c / scale_x),
-                                    int(cy1 / scale_y + cy2_c / scale_y)
+                                    int(matched_meta["cx1"] / matched_meta["scale_x"] + cx1_s / matched_meta["scale_x"]),
+                                    int(matched_meta["cy1"] / matched_meta["scale_y"] + local_cy1 / matched_meta["scale_y"]),
+                                    int(matched_meta["cx1"] / matched_meta["scale_x"] + cx2_s / matched_meta["scale_x"]),
+                                    int(matched_meta["cy1"] / matched_meta["scale_y"] + local_cy2 / matched_meta["scale_y"])
                                 ]
                                 cr["bbox"] = mapped_bbox
-                                mapped_polygon = [
-                                    [int(cx1 / scale_x + pt[0] / scale_x), int(cy1 / scale_y + pt[1] / scale_y)]
-                                    for pt in cr["polygon"]
-                                ]
+                                cr["preprocessing_variant"] = matched_meta["var_name"]
+                                
+                                mapped_polygon = []
+                                for pt in cr["polygon"]:
+                                    local_py = pt[1] - matched_meta["y_start"]
+                                    mapped_polygon.append([
+                                        int(matched_meta["cx1"] / matched_meta["scale_x"] + pt[0] / matched_meta["scale_x"]),
+                                        int(matched_meta["cy1"] / matched_meta["scale_y"] + local_py / matched_meta["scale_y"])
+                                    ])
                                 cr["polygon"] = mapped_polygon
+                                
                                 cr["text"] = f"[TARGETED CROP] {cr['text']}"
                                 regions.append(cr)
                                 multi_variant_text.append(cr['text'].replace("[TARGETED CROP]", "").strip())
-                        except Exception as e:
-                            logger.warning(f"Targeted high-res OCR variant {var_name} failed: {e}")
-                        finally:
-                            if crop_tmp and os.path.exists(crop_tmp):
-                                try:
-                                    os.unlink(crop_tmp)
-                                except Exception:
-                                    pass
-                    
+                                
+                    except Exception as e:
+                        logger.warning(f"Targeted high-res stitched OCR failed: {e}")
+                    finally:
+                        if crop_tmp and os.path.exists(crop_tmp):
+                            try:
+                                os.unlink(crop_tmp)
+                            except Exception:
+                                pass
+                                
                     # Consensus for MRP
                     consensus_mrp = _parse_fragmented_mrp(multi_variant_text)
                     if consensus_mrp:
@@ -335,7 +381,7 @@ class OCRService:
                             "image_id": os.path.basename(image_path),
                             "text": f"[TARGETED CROP] {consensus_mrp}",
                             "confidence": 0.95,
-                            "bbox": [int(cx1 / scale_x), int(cy1 / scale_y), int(cx2 / scale_x), int(cy2 / scale_y)],
+                            "bbox": [int(consolidated[0][0] / scale_x), int(consolidated[0][1] / scale_y), int(consolidated[0][2] / scale_x), int(consolidated[0][3] / scale_y)],
                             "polygon": [],
                             "ocr_engine": "Numeric Consensus Parser",
                             "preprocessing_variant": "consensus",
