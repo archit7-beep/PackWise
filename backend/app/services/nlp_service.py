@@ -380,6 +380,32 @@ class NLPService:
         return None
 
 
+
+    def _extract_via_gliner(self, full_text: str) -> dict:
+        try:
+            from gliner import GLiNER
+            # Load model only once
+            if not hasattr(self, 'gliner_model'):
+                logger.info("Loading GLiNER model (urchade/gliner_small-v2.1)...")
+                self.gliner_model = GLiNER.from_pretrained("urchade/gliner_small-v2.1")
+            
+            clean_text = re.sub(r'\s+', ' ', full_text).strip()
+            labels = ["Brand Name", "Manufacturer Name", "Packer Name", "Address", "Customer Care Email", "Customer Care Phone"]
+            entities = self.gliner_model.predict_entities(clean_text, labels)
+            
+            results = {}
+            for ent in entities:
+                label = ent["label"]
+                score = ent["score"]
+                text = ent["text"]
+                if label not in results or score > results[label]["score"]:
+                    results[label] = {"value": text, "score": score, "bbox": None, "confidence": score}
+            
+            return results
+        except Exception as e:
+            logger.error(f"GLiNER extraction failed: {e}")
+            return {}
+
     async def _extract_via_regex(
         self,
         raw_ocr_text: str,
@@ -391,6 +417,9 @@ class NLPService:
         """
         logger.info("Running deterministic NLP extraction...")
         full = raw_ocr_text
+
+        # Run GLiNER for unstructured fields
+        gliner_results = self._extract_via_gliner(full)
 
         # ── Find specific fields ──
         # MRP - First check for [TARGETED CROP] which is output from our multi-variant parser
@@ -424,7 +453,7 @@ class NLPService:
                 else:
                     txt_clean = re.sub(r'\[TARGETED CROP\]\s*', '', spatial_mrp["value"], flags=re.IGNORECASE)
                     # Try to find a standalone-ish number or price prefixed number
-                    mrp_match2 = re.search(r'(?:^|\b|₹|rs\.?|inr|price)\s*(\d+(?:\.\d{1,2})?)\s*(?:$|\b|/-|/|\()', txt_clean, re.IGNORECASE)
+                    mrp_match2 = re.search(r'(?:MRP|M\\.R\\.P\\.|Rs\\.?|INR|₹)\\s*:?\\s*(?:Rs\\.?|₹)?\\s*([0-9]{1,3}(?:[,\\s][0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)|([0-9]{1,3}(?:[,\\s][0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*(?:Rupees|Rupees\\s+Only|/-)', txt_clean, re.IGNORECASE)
                     
                     if not mrp_match2:
                         # If the string is mostly numbers, we can be more lenient
@@ -502,6 +531,9 @@ class NLPService:
         volume = self._search_regions(ocr_regions, self._VOLUME_PATTERNS)
         
         manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
+        if not manufacturer and 'Manufacturer Name' in gliner_results and gliner_results['Manufacturer Name']['score'] > 0.5:
+            manufacturer = gliner_results['Manufacturer Name']
+
         packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
         importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
         
@@ -542,6 +574,9 @@ class NLPService:
         if brand and any(w in brand["value"].lower().split() for w in _BRAND_NOISE_WORDS):
             logger.info(f"Brand regex match rejected (noise words): '{brand['value']}'")
             brand = None
+        if 'Brand Name' in gliner_results and gliner_results['Brand Name']['score'] > 0.6:
+            brand = gliner_results['Brand Name']
+
         
         # Fallback to known FMCG brands list if no explicit keyword is found
         if not brand and ocr_regions:

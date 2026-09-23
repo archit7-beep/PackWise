@@ -21,5 +21,6 @@ numpy>=1.26.0
 
 # ML / NLP Information Extraction Dependencies
 google-genai>=0.1.1
+gliner>=0.2.8
 
 aiosqlite
