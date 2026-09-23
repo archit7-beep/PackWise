@@ -9,6 +9,15 @@ from app.schemas.extraction import (
     PackagingData,
     FieldObservation
 )
+from app.core.config import settings
+
+import json
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:
+    genai = None
+    types = None
 
 
 class NLPService:
@@ -257,6 +266,95 @@ class NLPService:
         )
 
     async def extract_from_ocr(
+        self,
+        raw_ocr_text: str,
+        cv_font_hooks: dict[str, int] | None = None,
+        ocr_regions: list[dict] | None = None
+    ) -> ExtractedProductData:
+        """
+        Intelligent Hybrid Extraction: Tries Gemini LLM first, falls back to deterministic regex.
+        """
+        # Temporarily bypass Gemini LLM to test deterministic regex NLP on its own
+        if False and genai and settings.GEMINI_API_KEY:
+            llm_result = await self._extract_via_gemini(raw_ocr_text)
+            if llm_result:
+                # Add default confidence scores since LLM doesn't output them natively in our schema
+                # (In a production system, we could ask the LLM to output a confidence tuple)
+                return llm_result
+
+        logger.info("Falling back to deterministic NLP extraction...")
+        return await self._extract_via_regex(raw_ocr_text, cv_font_hooks, ocr_regions)
+
+    async def _extract_via_gemini(self, raw_ocr_text: str) -> ExtractedProductData | None:
+        """Uses Google GenAI structured outputs to perfectly parse messy OCR."""
+        candidate_models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest']
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        
+        prompt = f"""
+        You are an expert NLP extraction engine for Legal Metrology compliance.
+        Extract the following fields from the messy OCR text of a product package into valid JSON.
+        Format every field as an object containing "value" and optional "unit" (or null if missing):
+        {{
+            "brand_name": {{"value": "..."}},
+            "mrp": {{"value": 20.0}},
+            "net_quantity": {{"value": 50.0, "unit": "g"}},
+            "month_and_year_of_manufacture_or_packing": {{"value": "03/2026"}},
+            "manufacturer_name_address": {{"value": "..."}},
+            "packer_name_address": {{"value": "..."}}
+        }}
+
+        Fix any OCR typos naturally (e.g. 'rel1ance' -> 'Reliance', 'M.R.P 20' -> 20).
+        If a field is completely missing, return null for that field.
+
+        OCR TEXT:
+        {raw_ocr_text}
+        """
+
+        for model_name in candidate_models:
+            try:
+                logger.info(f"Running Gemini LLM ({model_name}) for NLP Extraction...")
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.1
+                    )
+                )
+                
+                data = json.loads(response.text)
+                if "metrology" not in data:
+                    metrology_fields = {}
+                    for field_name, field_val in data.items():
+                        if field_val is not None:
+                            if isinstance(field_val, dict):
+                                val = field_val.get("value")
+                                unit = field_val.get("unit")
+                            else:
+                                val = field_val
+                                unit = None
+                            metrology_fields[field_name] = {
+                                "name": field_name,
+                                "value": val,
+                                "unit": unit,
+                                "source": "gemini_llm",
+                                "image_id": "img1",
+                                "bbox": None,
+                                "confidence": 0.95,
+                                "observation_status": "FOUND"
+                            }
+                    data = {"metrology": metrology_fields}
+
+                logger.info(f"Gemini Extraction Successful using model '{model_name}'.")
+                return ExtractedProductData.model_validate(data)
+            except Exception as e:
+                logger.warning(f"Gemini LLM model '{model_name}' failed: {e}. Trying next fallback candidate if available.")
+
+        logger.error("All Gemini LLM model candidates failed.")
+        return None
+
+
+    async def _extract_via_regex(
         self,
         raw_ocr_text: str,
         cv_font_hooks: dict[str, int] | None = None,

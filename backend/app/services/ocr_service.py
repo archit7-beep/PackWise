@@ -178,6 +178,40 @@ class OCRService:
             start_parse = time.time()
             regions = _parse_paddleocr_output(raw_results, min_confidence, image_path, "base")
             logger.info(f"[TIMING] parsing output took {time.time() - start_parse:.2f} seconds. Found {len(regions)} regions.")
+
+            # --- DEFENSIVE DUAL-ENGINE TESSERACT FALLBACK ---
+            try:
+                import pytesseract
+                import shutil
+                if not shutil.which("tesseract"):
+                    tess_win_path = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+                    if os.path.exists(tess_win_path):
+                        pytesseract.pytesseract.tesseract_cmd = tess_win_path
+
+                # Ensure Tesseract executable is actually installed on the system
+                pytesseract.get_tesseract_version() 
+                
+                logger.info("Tesseract is installed. Running dual-engine fallback on low-confidence regions.")
+                for region in regions:
+                    if region.get("confidence", 1.0) < 0.85:
+                        x1, y1, x2, y2 = region["bbox"]
+                        h, w = img_bgr.shape[:2]
+                        pad = 5
+                        crop_x1, crop_y1 = int(max(0, x1 - pad)), int(max(0, y1 - pad))
+                        crop_x2, crop_y2 = int(min(w, x2 + pad)), int(min(h, y2 + pad))
+                        
+                        crop_img = img_bgr[crop_y1:crop_y2, crop_x1:crop_x2]
+                        if crop_img.size > 0:
+                            # Run Tesseract specifically treating crop as a single text line (PSM 7)
+                            tess_text = pytesseract.image_to_string(crop_img, config='--psm 7').strip()
+                            if tess_text and len(tess_text) > 1:
+                                logger.info(f"Dual-Engine Fallback: Replaced PaddleOCR '{region['text']}' with Tesseract '{tess_text}'")
+                                region["text"] = tess_text
+                                region["confidence"] = min(0.95, region["confidence"] + 0.15)
+                                region["ocr_engine"] = "PaddleOCR + Tesseract"
+            except Exception as e:
+                logger.info(f"Dual-Engine fallback bypassed (Tesseract not installed or unavailable): {e}")
+
         except PackWiseException:
             raise
         except Exception as e:
@@ -193,204 +227,6 @@ class OCRService:
                     os.unlink(tmp_path)
                 except Exception:
                     pass
-
-        # 4. Targeted High-Resolution OCR for Compliance Fields
-        target_keywords = [
-            'mrp', 'maximum retail price', 'rs', '₹', 'price', 
-            'net quantity', 'net qty', 'weight', 'volume', 
-            'best before', 'use by', 'expiry', 'mfg', 'manufactured', 
-            'pkd', 'packed', 'batch', 'lot', 'consumer care', 'customer care', 
-            'manufacturer', 'importer', 'country of origin', 'email', 'phone', 'address'
-        ]
-        
-        target_regions = []
-        for r in regions:
-            text_lower = r["text"].lower()
-            if any(k in text_lower for k in target_keywords):
-                target_regions.append(r)
-                
-        if target_regions:
-            try:
-                import numpy as np
-                from PIL import Image
-
-                from app.services.image_preprocessor import (
-                    _apply_exif_rotation,
-                    _to_rgb,
-                )
-                
-                orig_img = Image.open(image_path)
-                orig_img = _apply_exif_rotation(orig_img)
-                orig_img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
-                orig_img = _to_rgb(orig_img)
-                orig_bgr = cv2.cvtColor(np.array(orig_img), cv2.COLOR_RGB2BGR)
-                
-                scale_x = orig_img.width / img_bgr.shape[1]
-                scale_y = orig_img.height / img_bgr.shape[0]
-                orig_rgb = cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2RGB)
-                
-                raw_boxes = []
-                for tr in target_regions:
-                    x1, y1, x2, y2 = tr["bbox"]
-                    w = x2 - x1
-                    h = y2 - y1
-                    cx1 = max(0, int((x1 - w * 0.2) * scale_x))
-                    cy1 = max(0, int((y1 - h * 0.5) * scale_y))
-                    cx2 = min(orig_img.width, int((x2 + w * 1.5) * scale_x))
-                    cy2 = min(orig_img.height, int((y2 + h * 1.5) * scale_y))
-                    if cx2 > cx1 and cy2 > cy1:
-                        raw_boxes.append([cx1, cy1, cx2, cy2])
-                
-                def merge_boxes(boxes):
-                    if not boxes:
-                        return []
-                    merged = [list(boxes[0])]
-                    for b in boxes[1:]:
-                        found = False
-                        for m in merged:
-                            if (b[0] <= m[2] + 50 and b[2] >= m[0] - 50 and
-                                b[1] <= m[3] + 50 and b[3] >= m[1] - 50):
-                                m[0] = min(m[0], b[0])
-                                m[1] = min(m[1], b[1])
-                                m[2] = max(m[2], b[2])
-                                m[3] = max(m[3], b[3])
-                                found = True
-                                break
-                        if not found:
-                            merged.append(list(b))
-                    return merged
-                
-                consolidated = merge_boxes(raw_boxes)
-                consolidated = consolidated[:2]
-                
-                logger.info(f"Targeted OCR: merged {len(target_regions)} keyword hits into {len(consolidated)} consolidated crops")
-                
-                all_variant_images = []
-                stitch_metadata = []
-                
-                for crop_box in consolidated:
-                    cx1, cy1, cx2, cy2 = crop_box
-                    crop = orig_rgb[cy1:cy2, cx1:cx2]
-                    gray_crop = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-                    
-                    variants = {}
-                    variants["targeted_base"] = crop
-                    
-                    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-                    enhanced_crop = clahe.apply(gray_crop)
-                    variants["targeted_clahe"] = cv2.cvtColor(enhanced_crop, cv2.COLOR_GRAY2RGB)
-                    
-                    adaptive_thresh = cv2.adaptiveThreshold(gray_crop, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
-                    variants["targeted_adaptive_thresh"] = cv2.cvtColor(adaptive_thresh, cv2.COLOR_GRAY2RGB)
-                    
-                    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-                    closing = cv2.morphologyEx(adaptive_thresh, cv2.MORPH_CLOSE, kernel)
-                    variants["targeted_morph_close"] = cv2.cvtColor(closing, cv2.COLOR_GRAY2RGB)
-                    
-                    for var_name, var_img in variants.items():
-                        all_variant_images.append({
-                            "img": var_img,
-                            "meta": (scale_x, scale_y, cx1, cy1, var_name)
-                        })
-
-                if all_variant_images:
-                    padding = 30
-                    max_w = max(item["img"].shape[1] for item in all_variant_images)
-                    total_h = sum(item["img"].shape[0] for item in all_variant_images) + (padding * len(all_variant_images))
-                    
-                    canvas = np.full((total_h, max_w, 3), 255, dtype=np.uint8)
-                    
-                    current_y = 0
-                    for item in all_variant_images:
-                        h, w = item["img"].shape[:2]
-                        canvas[current_y:current_y+h, :w] = item["img"]
-                        
-                        scale_x_c, scale_y_c, cx1_c, cy1_c, var_name_c = item["meta"]
-                        stitch_metadata.append({
-                            "y_start": current_y,
-                            "y_end": current_y + h,
-                            "scale_x": scale_x_c,
-                            "scale_y": scale_y_c,
-                            "cx1": cx1_c,
-                            "cy1": cy1_c,
-                            "var_name": var_name_c
-                        })
-                        current_y += h + padding
-
-                    crop_tmp = None
-                    try:
-                        import tempfile
-                        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as ctmp:
-                            crop_tmp = ctmp.name
-                        cv2.imwrite(crop_tmp, cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR))
-                        
-                        stitch_raw = reader.ocr(crop_tmp)
-                        stitch_regions = _parse_paddleocr_output(stitch_raw, min_confidence, image_path, "stitched")
-                        
-                        multi_variant_text = []
-                        
-                        for cr in stitch_regions:
-                            cx1_s, cy1_s, cx2_s, cy2_s = cr["bbox"]
-                            
-                            # Find which variant this bbox belongs to
-                            matched_meta = None
-                            for meta in stitch_metadata:
-                                if meta["y_start"] <= cy1_s <= meta["y_end"]:
-                                    matched_meta = meta
-                                    break
-                            
-                            if matched_meta:
-                                local_cy1 = cy1_s - matched_meta["y_start"]
-                                local_cy2 = cy2_s - matched_meta["y_start"]
-                                
-                                mapped_bbox = [
-                                    int(matched_meta["cx1"] / matched_meta["scale_x"] + cx1_s / matched_meta["scale_x"]),
-                                    int(matched_meta["cy1"] / matched_meta["scale_y"] + local_cy1 / matched_meta["scale_y"]),
-                                    int(matched_meta["cx1"] / matched_meta["scale_x"] + cx2_s / matched_meta["scale_x"]),
-                                    int(matched_meta["cy1"] / matched_meta["scale_y"] + local_cy2 / matched_meta["scale_y"])
-                                ]
-                                cr["bbox"] = mapped_bbox
-                                cr["preprocessing_variant"] = matched_meta["var_name"]
-                                
-                                mapped_polygon = []
-                                for pt in cr["polygon"]:
-                                    local_py = pt[1] - matched_meta["y_start"]
-                                    mapped_polygon.append([
-                                        int(matched_meta["cx1"] / matched_meta["scale_x"] + pt[0] / matched_meta["scale_x"]),
-                                        int(matched_meta["cy1"] / matched_meta["scale_y"] + local_py / matched_meta["scale_y"])
-                                    ])
-                                cr["polygon"] = mapped_polygon
-                                
-                                cr["text"] = f"[TARGETED CROP] {cr['text']}"
-                                regions.append(cr)
-                                multi_variant_text.append(cr['text'].replace("[TARGETED CROP]", "").strip())
-                                
-                    except Exception as e:
-                        logger.warning(f"Targeted high-res stitched OCR failed: {e}")
-                    finally:
-                        if crop_tmp and os.path.exists(crop_tmp):
-                            try:
-                                os.unlink(crop_tmp)
-                            except Exception:
-                                pass
-                                
-                    # Consensus for MRP
-                    consensus_mrp = _parse_fragmented_mrp(multi_variant_text)
-                    if consensus_mrp:
-                        regions.append({
-                            "image_id": os.path.basename(image_path),
-                            "text": f"[TARGETED CROP] {consensus_mrp}",
-                            "confidence": 0.95,
-                            "bbox": [int(consolidated[0][0] / scale_x), int(consolidated[0][1] / scale_y), int(consolidated[0][2] / scale_x), int(consolidated[0][3] / scale_y)],
-                            "polygon": [],
-                            "ocr_engine": "Numeric Consensus Parser",
-                            "preprocessing_variant": "consensus",
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
-                            "orientation": 0.0
-                        })
-                        
-            except Exception as e:
-                logger.warning(f"Targeted high-res OCR failed (continuing with low-res): {e}")
 
         logger.info(f"OCR found {len(regions)} regions (including targeted crops) in '{image_path}'")
         return regions

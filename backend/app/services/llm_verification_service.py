@@ -188,8 +188,9 @@ class LLMVerificationService:
             for f in nlp_data.metrology.model_fields
         }
 
-        if not settings.GEMINI_API_KEY:
-            logger.warning("GEMINI_API_KEY not configured. Skipping LLM refinement.")
+        # Temporarily bypass Gemini LLM everywhere
+        if True or not settings.GEMINI_API_KEY:
+            logger.warning("GEMINI_API_KEY bypassed. Skipping LLM refinement.")
             return nlp_data, default_sources
 
         timeout = int(os.environ.get("LLM_REFINEMENT_TIMEOUT_SECONDS", 15))
@@ -318,9 +319,10 @@ class LLMVerificationService:
             "references": [],
         }
 
-        if not settings.GEMINI_API_KEY:
-            logger.warning("GEMINI_API_KEY not configured. Skipping advisory.")
-            unverified["message"] = "LLM advisory unavailable (no API key)."
+        # Temporarily bypass Gemini LLM everywhere
+        if True or not settings.GEMINI_API_KEY:
+            logger.warning("GEMINI_API_KEY bypassed. Skipping advisory.")
+            unverified["message"] = "LLM advisory unavailable (bypassed)."
             return unverified
 
         timeout = int(os.environ.get("LLM_ADVISORY_TIMEOUT_SECONDS", 8))

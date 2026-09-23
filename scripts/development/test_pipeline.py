@@ -52,7 +52,9 @@ async def main():
     print(f"   - Mfg Date: {m.mfg_date.value if m.mfg_date else 'Not Found'}")
     
     mfr_val = m.manufacturer_details.value if m.manufacturer_details else 'Not Found'
+    packer_val = m.packer_details.value if m.packer_details else 'Not Found'
     print(f"   - Manufacturer: {mfr_val[:50]}..." if len(mfr_val) > 50 else f"   - Manufacturer: {mfr_val}")
+    print(f"   - Packer/Marketer: {packer_val[:50]}..." if len(packer_val) > 50 else f"   - Packer/Marketer: {packer_val}")
 
     print("\n[3] Running Legal Metrology Compliance Engine...")
     compliance_result = await compliance_service.evaluate_rules(extracted_data)

@@ -34,6 +34,16 @@ def _to_rgb(img: Image.Image) -> Image.Image:
         img = img.convert("RGB")
     return img
 
+def _scale_down_image(img: Image.Image, max_width: int = 1200) -> Image.Image:
+    """Downscales the image if it exceeds max_width to drastically speed up OCR inference."""
+    if img.width > max_width:
+        ratio = max_width / float(img.width)
+        new_height = int((float(img.height) * float(ratio)))
+        logger.info(f"Downscaling image from {img.width}x{img.height} to {max_width}x{new_height}")
+        # Use High-quality downsampling
+        img = img.resize((max_width, new_height), Image.Resampling.LANCZOS)
+    return img
+
 def estimate_blur(img_gray: np.ndarray) -> float:
     """Estimates the blur of an image using the variance of the Laplacian."""
     return cv2.Laplacian(img_gray, cv2.CV_64F).var()
@@ -135,7 +145,10 @@ def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
     # 1. Correct EXIF phone camera rotation
     img = _apply_exif_rotation(img)
 
-    # 2. Normalize color mode to RGB
+    # 2. Scale down massive 4K images to cut OCR scan time
+    img = _scale_down_image(img, max_width=1200)
+
+    # 3. Normalize color mode to RGB
     img = _to_rgb(img)
 
     # Convert to OpenCV BGR
