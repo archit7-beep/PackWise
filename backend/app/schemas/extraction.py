@@ -111,6 +111,7 @@ class ExtractedProductData(BaseModel):
     nutrition: NutritionData | None = None
     packaging: PackagingData | None = None
     
+    product_type: str | None = None
     confidence_score: float = 0.0
     raw_ocr_length: int | None = None
     extracted_fields_count: int | None = None

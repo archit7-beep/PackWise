@@ -34,7 +34,7 @@ class NLPService:
     _LOT_PATTERN = re.compile(r'(?i)(?:lot(?:no)?\.?)\s*[:/\-\.\?;]?\s*([a-zA-Z0-9]+)')
     _BARCODE_PATTERN = re.compile(r'(?i)(?:barcode|ean|upc)\s*[:/\-\.\?;]?\s*(\d{8,14})')
     _LICENSES_PATTERN = re.compile(r'(?i)(?:lic|license|licence|reg|registration)\s*no\.?\s*[:/\-\.\?;]?\s*([a-zA-Z0-9/-]+)')
-    _BRAND_PATTERN = re.compile(r'(?i)(?:brand)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)')
+    _BRAND_PATTERN = re.compile(r'(?i)\bbrand\s*[:/_-]+\s*(.+?)(?:\n|$)')
 
     # ── MRP ──────────────────────────────────────────────────────────────
     _MRP_PATTERNS = [
@@ -71,13 +71,23 @@ class NLPService:
     _VOLUME_PATTERNS = [
         re.compile(r'(?i)(?:volume|vol)\s*[:/\-\.\?;]?\s*(\d+(?:\.\d+)?\s*(?:ml|l|ltr|litre|litres))\b')
     ]
+    
+    # ── Dates ────────────────────────────────────────────────────────
+    _MFG_DATE_PATTERNS = [
+        re.compile(r'(?i)(?:mfg\.?(?:\s*date)?|manufactured(?:\s*date)?)\s*[:/\-\.\?;]?\s*(\d{2}[/\-\.]\d{2,4}|\w{3}\s*\d{2,4}|\d{2}[/\-\.]\w{3}[/\-\.]\d{2,4})')
+    ]
+    _EXP_DATE_PATTERNS = [
+        re.compile(r'(?i)(?:exp(?:iry)?(?:\s*date)?|use\s*by|best\s*before)\s*[:/\-\.\?;]?\s*(?:.*?(?:from.*mfg|manufacture))?(?:.*?)\s*(\d{2}[/\-\.]\d{2,4}|\b[a-z]{3}\b\s*\d{2,4}|\d{2}[/\-\.]\b[a-z]{3}\b[/\-\.]\d{2,4}|.*?(?:months|days|years)\s*from\s*mfg)'),
+        re.compile(r'(?i)(?:expiry\s*(?:\d+.*months\s*from\s*(?:manufactured|mfd\.?|mfg)))')
+    ]
 
-    # ── Manufacturer ─────────────────────────────────────────────────────
+    # ── Manufacturer ────────────────────────────────────────────────
     _MFR_PATTERNS = [
         re.compile(r'(?i)(?:mfg\.?d?\s*(?:by|at)?|manufactured\s*by|mfd\.?\s*by|mfr\.?)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)'),
     ]
     _PACKER_PATTERNS = [
-        re.compile(r'(?i)(?:packed\s*by|marketed\s*by)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)'),
+        re.compile(r'(?i)(?:packed\s*by|marketed\s*by|mkt\.?\s*by|manufactured\s*by|mfg\.?\s*by|mktd\.?\s*by)\s*[:\-]?\s*(.+)'),
+        re.compile(r'(?i)(?:packer|marketer|manufacturer)\s*[:\-]?\s*(.+)')
     ]
     _IMPORTER_PATTERNS = [
         re.compile(r'(?i)(?:imported\s*by)\s*[:/\-\.\?;]?\s*(.+?)(?:\n|$)'),
@@ -106,9 +116,12 @@ class NLPService:
         """
         if not regions:
             return None
+        # Prioritize targeted crops which have higher accuracy
+        sorted_regions = sorted(regions, key=lambda r: 0 if "[TARGETED CROP]" in r["text"] else 1)
         for pat in patterns:
-            for reg in regions:
-                m = pat.search(reg["text"])
+            for reg in sorted_regions:
+                clean_text = reg["text"].replace("[TARGETED CROP] ", "")
+                m = pat.search(clean_text)
                 if m:
                     return {
                         "value": m.group(1).strip() if m.groups() else m.group(0).strip(),
@@ -125,13 +138,16 @@ class NLPService:
         if not regions:
             return None
             
+        # Prioritize targeted crops
+        sorted_regions = sorted(regions, key=lambda r: 0 if "[TARGETED CROP]" in r["text"] else 1)
         for pat in patterns:
-            for reg in regions:
-                m = pat.search(reg["text"])
+            for reg in sorted_regions:
+                clean_text = reg["text"].replace("[TARGETED CROP] ", "")
+                m = pat.search(clean_text)
                 if m:
                     block_text = m.group(1).strip() if m.groups() else m.group(0).strip()
                     if not block_text:
-                        block_text = reg["text"]
+                        block_text = clean_text
                         
                     block_bbox = list(reg.get("bbox", [0,0,0,0]))
                     current_bottom = block_bbox[3]
@@ -158,7 +174,15 @@ class NLPService:
                     }
         return None
         
-    def _find_closest_value_by_bbox(self, anchor_pattern, regions: list[dict], search_direction="right_or_below", validation_pattern=None) -> dict | None:
+    def _find_closest_value_by_bbox(
+        self,
+        anchor_pattern,
+        regions: list[dict],
+        search_direction="right_or_below",
+        validation_pattern=None,
+        ignore_same_region=True,
+        max_dist: float | None = None
+    ) -> dict | None:
         """
         Spatial/context-window parsing.
         Finds regions matching the anchor pattern, then searches for adjacent bounding boxes.
@@ -175,7 +199,7 @@ class NLPService:
                 best_match = None
                 
                 for j, target in enumerate(regions):
-                    if i == j:
+                    if i == j and ignore_same_region:
                         continue
                         
                     if validation_pattern and not validation_pattern.search(target["text"]):
@@ -187,16 +211,18 @@ class NLPService:
                     if abs(ty1 - ay1) < 50 and tx1 > ax1:
                         dist = tx1 - ax2
                         if -20 < dist < 400 and dist < best_dist:
-                            best_dist = dist
-                            best_match = target
+                            if max_dist is None or dist <= max_dist:
+                                best_dist = dist
+                                best_match = target
                             
                     # Below neighbor check (roughly same X, below)
                     if search_direction == "right_or_below":
                         if abs(tx1 - ax1) < 150 and ty1 > ay1:
                             dist = ty1 - ay2
                             if -20 < dist < 200 and dist < best_dist:
-                                best_dist = dist
-                                best_match = target
+                                if max_dist is None or dist <= max_dist:
+                                    best_dist = dist
+                                    best_match = target
                                 
                 if best_match:
                     return {
@@ -382,36 +408,78 @@ class NLPService:
                 if val_match and float(val_match.group(1)) > 10000:
                     mrp = None
             
-        # If spatial is available, fallback to spatial for MRP
         if not mrp and ocr_regions:
-            spatial_mrp = self._find_closest_value_by_bbox(re.compile(r'(?i)mrp'), ocr_regions, validation_pattern=re.compile(r'\d'))
+            spatial_mrp = self._find_closest_value_by_bbox(
+                re.compile(r'(?i)mrp'), 
+                ocr_regions, 
+                validation_pattern=re.compile(r'\d'),
+                max_dist=150.0  # Require MRP value to be reasonably close to the anchor
+            )
             if spatial_mrp:
                 txt = spatial_mrp["value"].lower()
-                # Reject if spatial_mrp text says things like "SEE ON TOP" or is too short
-                if "see on" in txt or "see top" in txt or "see bottom" in txt or len(re.sub(r'[^\d]', '', txt)) < 2:
+                # Reject if spatial_mrp text says things like "SEE ON TOP" or looks like a license/batch number
+                suspicious_keywords = ["see on", "see top", "see bottom", "recn", "lic", "fssai", "batch", "mfg", "pkd", "use by", "expiry", "acidity", "regulator", "colour", "ingredient"]
+                if any(k in txt for k in suspicious_keywords) or len(re.sub(r'[^\d]', '', txt)) < 2:
                     mrp = None
                 else:
-                    mrp_match2 = re.search(r'(\d+(?:\.\d{1,2})?)', spatial_mrp["value"])
-                    if mrp_match2 and float(mrp_match2.group(1)) > 5 and float(mrp_match2.group(1)) < 100000:
+                    txt_clean = re.sub(r'\[TARGETED CROP\]\s*', '', spatial_mrp["value"], flags=re.IGNORECASE)
+                    # Try to find a standalone-ish number or price prefixed number
+                    mrp_match2 = re.search(r'(?:^|\b|₹|rs\.?|inr|price)\s*(\d+(?:\.\d{1,2})?)\s*(?:$|\b|/-|/|\()', txt_clean, re.IGNORECASE)
+                    
+                    if not mrp_match2:
+                        # If the string is mostly numbers, we can be more lenient
+                        digits_only = re.sub(r'[^\d\.]', '', txt_clean)
+                        if len(digits_only) > 0 and len(digits_only) >= len(txt_clean) * 0.4:
+                            mrp_match2 = re.search(r'(\d+(?:\.\d{1,2})?)', txt_clean)
+                            
+                    if mrp_match2 and 5 < float(mrp_match2.group(1)) < 100000:
                         spatial_mrp["value"] = mrp_match2.group(1)
                         mrp = spatial_mrp
+                    else:
+                        mrp = None
 
         unit_price = self._search_regions(ocr_regions, [self._UNIT_PRICE_PATTERN])
-        best_before = self._search_regions(ocr_regions, self._BB_PATTERNS)
         
         fssai = None
-        for pat in self._FSSAI_PATTERNS:
-            for reg in (ocr_regions or []):
-                matches = pat.findall(reg["text"])
-                if matches:
-                    fssai = {
-                        "value": matches[-1],
-                        "bbox": reg.get("bbox"),
-                        "confidence": reg.get("confidence", 0.9)
-                    }
+        # Spatial Priority for FSSAI
+        if ocr_regions:
+            fssai_anchor = re.compile(r'(?i)(?:fssai|f\.s\.s\.a\.i)')
+            fssai_val_pattern = re.compile(r'(\d{14})')
+            spatial_fssai = self._find_closest_value_by_bbox(
+                fssai_anchor, 
+                ocr_regions, 
+                search_direction="right_or_below", 
+                validation_pattern=fssai_val_pattern
+            )
+            if spatial_fssai:
+                fssai_match = fssai_val_pattern.search(spatial_fssai["value"])
+                if fssai_match:
+                    spatial_fssai["value"] = fssai_match.group(1)
+                    fssai = spatial_fssai
+
+        if not fssai:
+            for pat in self._FSSAI_PATTERNS:
+                for reg in (ocr_regions or []):
+                    matches = pat.findall(reg["text"])
+                    if matches:
+                        fssai = {
+                            "value": matches[-1],
+                            "bbox": reg.get("bbox"),
+                            "confidence": reg.get("confidence", 0.9)
+                        }
+                        break
+                if fssai:
                     break
-            if fssai:
-                break
+
+        # Fallback to simple extraction for dates since dates often lack strict 'MFG' prefixes
+        mfg_date = self._search_regions(ocr_regions, self._MFG_DATE_PATTERNS)
+        expiry_date = self._search_regions(ocr_regions, self._EXP_DATE_PATTERNS)
+        
+        if not expiry_date:
+            # Special logic for "EXPIRY 36 MONTHS FROM MANUFACTURED." which appears on Dove
+            m_exp = re.search(r'(?i)(expiry\s*\d+\s*months\s*from\s*(?:manufactured|mfg|mfd\.?))', full)
+            if m_exp:
+                expiry_date = {"value": m_exp.group(1).upper(), "bbox": None, "confidence": 0.8}
 
         net_quantity = self._search_regions(ocr_regions, self._NET_QTY_PATTERNS)
         if not net_quantity and ocr_regions:
@@ -424,18 +492,34 @@ class NLPService:
                     spatial_qty["value"] = qty_match.group(1)
                     net_quantity = spatial_qty
 
+        if not net_quantity:
+            # Fallback for implied net quantity from "Serve Size" or single consumption pack markers
+            implied_qty_pattern = re.compile(r'(?i)(?:serve\s*size|serving\s*size|pack\s*<?)\s*(\d+(?:\.\d+)?\s*(?:g|gm|kg|ml|l))\b')
+            m_implied = implied_qty_pattern.search(full)
+            if m_implied:
+                net_quantity = {"value": m_implied.group(1).upper(), "bbox": None, "confidence": 0.6}
+
         volume = self._search_regions(ocr_regions, self._VOLUME_PATTERNS)
         
         manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
         packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
         importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
         
+        # Fallback for dynamic/ambiguous manufacturer references
+        if manufacturer and packer:
+            mfr_val = manufacturer["value"].lower()
+            if "see first two" in mfr_val or "see below" in mfr_val or "formanufacturer" in mfr_val:
+                manufacturer = packer
+        
         packing_date = self._normalize_date(self._search_regions(ocr_regions, self._PKD_DATE_PATTERNS))
-        mfg_date = self._normalize_date(self._search_regions(ocr_regions, self._MFG_DATE_PATTERNS))
+        mfg_date = self._normalize_date(mfg_date)
+        expiry_date = self._normalize_date(expiry_date)
         
         def _search_single_pattern(pattern):
-            for reg in (ocr_regions or []):
-                m = pattern.search(reg["text"])
+            sorted_regions = sorted(ocr_regions or [], key=lambda r: 0 if "[TARGETED CROP]" in r["text"] else 1)
+            for reg in sorted_regions:
+                clean_text = reg["text"].replace("[TARGETED CROP] ", "")
+                m = pattern.search(clean_text)
                 if m:
                     val = m.group(1).strip() if m.groups() else m.group(0).strip()
                     return {"value": val, "bbox": reg.get("bbox"), "confidence": reg.get("confidence", 0.9)}
@@ -452,18 +536,26 @@ class NLPService:
         licenses = self._search_regions(ocr_regions, [self._LICENSES_PATTERN])
         # First try explicit keyword
         brand = self._search_regions(ocr_regions, [self._BRAND_PATTERN])
+        # Reject captures that contain sentence-level noise words — these indicate the regex
+        # matched "BRAND OWNED BY: ..." style disclaimer text, not an actual brand label.
+        _BRAND_NOISE_WORDS = {"owned", "by", "label", "mtrl", "material", "packaging", "printed", "manufactured"}
+        if brand and any(w in brand["value"].lower().split() for w in _BRAND_NOISE_WORDS):
+            logger.info(f"Brand regex match rejected (noise words): '{brand['value']}'")
+            brand = None
         
         # Fallback to known FMCG brands list if no explicit keyword is found
         if not brand and ocr_regions:
             known_brands = [
-                "dettol", "dove", "maggi", "lays", "pepsi", "coca-cola", "kurkure", 
-                "haldiram", "britannia", "parle", "nestle", "unilever", "itc", 
-                "godrej", "dabur", "himalaya", "patanjali", "nivea", "garnier", "l'oreal"
+                "parle", "amul", "britannia", "nestle", "haldiram",
+                "pepsi", "coca cola", "itc", "unilever", "dabur", "patanjali",
+                "cadbury", "sunfeast", "aashirvaad", "maggie", "lays", "kurkure",
+                "tata", "godrej", "biscuit", "cookie", "wafers", "namkeen", "saffola",
+                "nivea", "garnier", "l'oreal", "dettol", "dove", "himalaya"
             ]
             for reg in ocr_regions:
                 txt = reg["text"].lower()
                 for b in known_brands:
-                    if b in txt and len(txt.split()) <= 3:
+                    if re.search(r'\b' + re.escape(b) + r'\b', txt) and len(txt.split()) <= 3:
                         brand = {
                             "value": b.capitalize(),
                             "bbox": reg["bbox"],
@@ -473,20 +565,175 @@ class NLPService:
                 if brand:
                     break
 
+        # Font-Size Heuristic for Brand and Generic Name
+        # Since the front image is always provided first, restrict this heuristic to the front image.
+        generic_name = None
+        if ocr_regions:
+            front_image_id = ocr_regions[0].get("image_id")
+            def _get_height(r):
+                if not r.get("bbox") or len(r["bbox"]) < 4: return 0
+                return r["bbox"][3] - r["bbox"][1]
+                
+            if not generic_name and ocr_regions:
+                known_generics = [
+                    "shampoo", "conditioner", "soap", "toothpaste", "lotion", "cream",
+                    "muesli", "oats", "corn flakes", "biscuits", "cookies", "wafers",
+                    "chips", "namkeen", "noodles", "pasta", "tea", "coffee", "sugar",
+                    "salt", "oil", "ghee", "butter", "cheese", "milk", "curd", "paneer"
+                ]
+                for reg in ocr_regions:
+                    txt = reg["text"].lower()
+                    for g in known_generics:
+                        if re.search(r'\b' + re.escape(g) + r'\b', txt):
+                            generic_name = {"value": g.title(), "bbox": reg["bbox"], "confidence": 0.8}
+                            break
+                    if generic_name:
+                        break
+
+            # Filter for purely alphabetical words strictly on the front image.
+            # Cap at 5 words to exclude long disclaimer captions (e.g. "IMAGES ARE FOR
+            # ILLUSTRATION PURPOSE ONLY") printed sideways that produce tall bboxes.
+            valid_regions = [
+                r for r in ocr_regions 
+                if r.get("image_id") == front_image_id 
+                and "[TARGETED CROP]" not in r.get("text", "").upper()
+                and len(re.sub(r'[^a-zA-Z]', '', r["text"])) > 3
+                and len(r["text"].split()) <= 5
+            ]
+            sorted_by_size = sorted(valid_regions, key=_get_height, reverse=True)
+            
+            if sorted_by_size:
+                if not brand:
+                    brand = {
+                        "value": sorted_by_size[0]["text"].title(),
+                        "bbox": sorted_by_size[0]["bbox"],
+                        "confidence": 0.5  # Lower confidence since it's a heuristic fallback
+                    }
+                if not generic_name and len(sorted_by_size) > 1:
+                    generic_name = {
+                        "value": sorted_by_size[1]["text"].title(),
+                        "bbox": sorted_by_size[1]["bbox"],
+                        "confidence": 0.5
+                    }
+
+            # ── 2c: Cross-validate brand against manufacturer/packer and back-image ──
+            # The font-size heuristic can pick tagline words (e.g. "Crunchy") as the brand.
+            # If the candidate brand name does not appear in the manufacturer/packer text
+            # OR anywhere in the back-image OCR regions, treat it as unconfirmed and
+            # fall back to the largest heading in the top portion of the back image.
+            all_image_ids = list(dict.fromkeys(
+                r.get("image_id") for r in ocr_regions if r.get("image_id")
+            ))
+            back_image_ids = [iid for iid in all_image_ids if iid != front_image_id]
+
+            if brand and back_image_ids:
+                brand_text_lower = brand["value"].lower()
+                mfr_text_lower = (manufacturer["value"].lower() if manufacturer else "")
+                pkr_text_lower = (packer["value"].lower() if packer else "")
+
+                # Check 1: brand name present in manufacturer or packer block
+                brand_in_mfr_packer = bool(
+                    brand_text_lower and (
+                        brand_text_lower in mfr_text_lower
+                        or brand_text_lower in pkr_text_lower
+                    )
+                )
+
+                # Check 2: brand name present anywhere in back-image OCR text
+                back_regions_all = [
+                    r for r in ocr_regions
+                    if r.get("image_id") in back_image_ids
+                    and "[TARGETED CROP]" not in r.get("text", "")
+                ]
+                brand_in_back = brand_text_lower and any(
+                    brand_text_lower in r["text"].lower() for r in back_regions_all
+                )
+
+                brand_confirmed = brand_in_mfr_packer or brand_in_back
+
+                if brand_confirmed:
+                    logger.info(
+                        f"Brand cross-validation: '{brand['value']}' confirmed via "
+                        f"{'manufacturer/packer' if brand_in_mfr_packer else 'back-image'} text."
+                    )
+                else:
+                    # The heuristic brand is likely a tagline word — search back-image header.
+                    # Reset generic_name immediately so front-image heuristic noise doesn't leak.
+                    generic_name = None
+                    logger.info(
+                        f"Brand cross-validation: heuristic brand '{brand['value']}' not confirmed "
+                        f"in manufacturer/packer or back-image text. Trying back-image header."
+                    )
+                    back_alpha_regions = [
+                        r for r in back_regions_all
+                        if r.get("bbox") and len(re.sub(r'[^a-zA-Z]', '', r["text"])) > 2
+                        and len(r["text"].split()) <= 6  # exclude long ingredient/address lines
+                    ]
+                    if back_alpha_regions:
+                        # Restrict to top 35% of the back image Y-range to target the title heading
+                        all_ys_top = [r["bbox"][1] for r in back_alpha_regions]
+                        all_ys_bot = [r["bbox"][3] for r in back_alpha_regions]
+                        img_top = min(all_ys_top)
+                        img_bot = max(all_ys_bot)
+                        top_threshold = img_top + (img_bot - img_top) * 0.35
+
+                        header_candidates = [
+                            r for r in back_alpha_regions if r["bbox"][1] <= top_threshold
+                        ]
+                        # Take the top-3 largest regions in the header area, then sort
+                        # them left-to-right to reconstruct the title even when OCR
+                        # splits it across multiple regions (e.g. "Vedaka" + "Choco Flakes").
+                        top_header = sorted(header_candidates, key=_get_height, reverse=True)[:3]
+                        top_header_ltr = sorted(top_header, key=lambda r: r["bbox"][0])
+
+                        if top_header_ltr:
+                            title_text = " ".join(r["text"].strip() for r in top_header_ltr)
+                            title_words = title_text.split()
+                            if len(title_words) >= 2:
+                                brand = {
+                                    "value": title_words[0].title(),
+                                    "bbox": top_header_ltr[0]["bbox"],
+                                    "confidence": 0.88
+                                }
+                                generic_name = {
+                                    "value": " ".join(title_words[1:]).title(),
+                                    "bbox": top_header_ltr[-1]["bbox"],
+                                    "confidence": 0.85
+                                }
+                                logger.info(
+                                    f"Brand cross-validation: extracted from back-image header — "
+                                    f"brand='{brand['value']}', generic_name='{generic_name['value']}'"
+                                )
+                            elif len(title_words) == 1:
+                                brand = {
+                                    "value": title_words[0].title(),
+                                    "bbox": top_header_ltr[0]["bbox"],
+                                    "confidence": 0.85
+                                }
+                                logger.info(
+                                    f"Brand cross-validation: extracted single-word brand from "
+                                    f"back-image header — brand='{brand['value']}'"
+                                )
+                        else:
+                            logger.info(
+                                "Brand cross-validation: no heading candidates found in top 35% "
+                                "of back image; keeping font-heuristic brand."
+                            )
+
         # ── Build structured output ──
         metrology = MetrologyData(
             brand_name=self._create_observation("brand_name", brand),
-            generic_name_of_commodity=None,
+            generic_name_of_commodity=self._create_observation("generic_name", generic_name),
             mrp=self._create_observation("mrp", mrp, unit="INR"),
             unit_price=self._create_observation("unit_price", unit_price, unit="INR"),
             net_quantity=self._create_observation("net_quantity", net_quantity),
-            volume=self._create_observation("volume", volume),
+            volume=self._create_observation("volume", volume, unit="L"),
             weight=None,
-            best_before=self._create_observation("best_before", best_before),
+            best_before=self._create_observation("best_before", expiry_date),
             mfg_date=self._create_observation("mfg_date", mfg_date),
             packing_date=self._create_observation("packing_date", packing_date),
             import_date=None,
-            expiry_date=None,
+            expiry_date=self._create_observation("expiry_date", expiry_date),
             manufacturer_details=self._create_observation("manufacturer_details", manufacturer),
             packer_details=self._create_observation("packer_details", packer),
             importer_details=self._create_observation("importer_details", importer),
@@ -508,10 +755,22 @@ class NLPService:
         total_fields = len(MetrologyData.model_fields)
         confidence = round(found_fields / total_fields, 2) if total_fields > 0 else 0.0
 
+        # Determine product type
+        food_keywords = ["fssai", "nutrition", "energy", "carbohydrate", "fat", "sugar", "calories", "serving", "kcal"]
+        cosmetic_keywords = ["shampoo", "conditioner", "hair", "skin", "lotion", "cream", "body", "soap", "cleanser", "moisturizer", "cosmetic", "therapy", "toothpaste", "dental", "brush", "teeth", "fluoride"]
+        
+        product_type = "non-food"
+        full_lower = full.lower()
+        if any(kw in full_lower for kw in cosmetic_keywords):
+            product_type = "cosmetic"
+        elif fssai or any(kw in full_lower for kw in food_keywords):
+            product_type = "food"
+
         return ExtractedProductData(
             metrology=metrology,
             nutrition=None,
             packaging=packaging,
+            product_type=product_type,
             confidence_score=confidence,
             raw_ocr_length=len(raw_ocr_text),
             extracted_fields_count=found_fields,

@@ -62,8 +62,12 @@ class PipelineService:
 
                 # ── 3. Deterministic NLP ────────────────────────────────
                 full_text = ocr_data.get("full_text", "")
+                regions = ocr_data.get("regions", [])
                 t0 = time.perf_counter()
-                nlp_data = await nlp_service.extract_from_ocr(full_text)
+                nlp_data = await nlp_service.extract_from_ocr(
+                    raw_ocr_text=full_text,
+                    ocr_regions=regions
+                )
                 timings["nlp"] = (time.perf_counter() - t0) * 1000
 
                 # ── 4. Optional LLM Refinement ─────────────────────────

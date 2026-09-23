@@ -43,7 +43,15 @@ def _get_reader():
             from paddleocr import PaddleOCR
             
             logger.info("Initialising PaddleOCR Reader (first call)...")
-            _paddleocr_reader = PaddleOCR(use_textline_orientation=True, lang='en', enable_mkldnn=False)
+            _paddleocr_reader = PaddleOCR(
+                use_textline_orientation=True, 
+                use_doc_orientation_classify=False, 
+                det_limit_side_len=960, 
+                det_limit_type='max',
+                lang='en', 
+                ocr_version='PP-OCRv3',
+                enable_mkldnn=False
+            )
             logger.info("PaddleOCR initialized successfully.")
         except ImportError:
             raise PackWiseException(
@@ -54,7 +62,7 @@ def _get_reader():
     return _paddleocr_reader
 
 
-def _parse_paddleocr_result(result, min_confidence: float = 0.5, image_path: str = "", variant: str = "base") -> list[dict[str, Any]]:
+def _parse_paddleocr_result(result, min_confidence: float = 0.5, image_path: str = "", variant: str = "base", scale: float = 1.0, orig_w: int = 0, orig_h: int = 0) -> list[dict[str, Any]]:
     """Converts a single PaddleOCR OCRResult object into flat OCRRegion dictionaries."""
     image_id = os.path.basename(image_path) if image_path else "unknown"
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -83,7 +91,13 @@ def _parse_paddleocr_result(result, min_confidence: float = 0.5, image_path: str
 
         poly = polys[i] if i < len(polys) else []
         try:
-            pts = [[int(p[0]), int(p[1])] for p in poly]
+            pts = []
+            for p in poly:
+                orig_x = int(round(p[0] / scale))
+                orig_y = int(round(p[1] / scale))
+                if orig_w > 0: orig_x = max(0, min(orig_x, orig_w))
+                if orig_h > 0: orig_y = max(0, min(orig_y, orig_h))
+                pts.append([orig_x, orig_y])
         except Exception:
             pts = []
 
@@ -109,13 +123,13 @@ def _parse_paddleocr_result(result, min_confidence: float = 0.5, image_path: str
     return regions
 
 
-def _parse_paddleocr_output(raw_results: list, min_confidence: float = 0.5, image_path: str = "", variant: str = "base") -> list[dict[str, Any]]:
+def _parse_paddleocr_output(raw_results: list, min_confidence: float = 0.5, image_path: str = "", variant: str = "base", scale: float = 1.0, orig_w: int = 0, orig_h: int = 0) -> list[dict[str, Any]]:
     """Converts PaddleOCR's raw output (list of OCRResult objects) into flat OCRRegion dicts."""
     regions = []
     if not raw_results:
         return regions
     for result in raw_results:
-        regions.extend(_parse_paddleocr_result(result, min_confidence, image_path, variant))
+        regions.extend(_parse_paddleocr_result(result, min_confidence, image_path, variant, scale, orig_w, orig_h))
     return regions
 
 
@@ -127,11 +141,10 @@ def _parse_fragmented_mrp(multi_variant_results: list[str]) -> str | None:
     candidates = []
     
     for text in multi_variant_results:
-        # Strip all whitespace for fragmented numeric detection
-        stripped = re.sub(r'\s+', '', text.lower())
-        
-        # Look for rs, mrp, ₹, price followed closely by numbers (max 5 non-digit chars to prevent jumping to address lines)
-        m = re.search(r'(?:mrp|m\.r\.p|rs|price|₹)[^\d]{0,5}(\d+(?:\.\d{1,2})?)', stripped)
+        # Instead of stripping all whitespace and risking matching 'rs' in 'regulators',
+        # we allow flexible whitespace inside the regex.
+        # Look for rs, mrp, ₹, price followed closely by numbers.
+        m = re.search(r'(?i)(?:\b(?:mrp|m\.r\.p|rs\.?|price)\b|₹)[^\d]{0,5}\s*(\d+(?:\.\d{1,2})?)', text)
         if m:
             try:
                 val = float(m.group(1))
@@ -166,17 +179,32 @@ class OCRService:
             img_bgr = preprocess_image(image_path, auto_deskew=True)
             logger.info(f"[TIMING] preprocess_image took {time.time() - start_pre:.2f} seconds")
 
-            # Save preprocessed image to a temp file (PaddleOCR 3.7 needs a path, not array)
+            # Dynamic Resolution Capping
+            MAX_DIM = 1024
+            H, W = img_bgr.shape[:2]
+            scale = 1.0
+            
+            if max(H, W) > MAX_DIM:
+                scale = MAX_DIM / float(max(H, W))
+                new_w = int(round(W * scale))
+                new_h = int(round(H * scale))
+                downscaled_img = cv2.resize(img_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                logger.info(f"[TIMING] Downscaled image {W}x{H} -> {new_w}x{new_h} (scale: {scale:.4f})")
+            else:
+                downscaled_img = img_bgr
+                logger.info(f"[TIMING] Image kept at original size {W}x{H} (scale: {scale:.4f})")
+
+            # Save image to a temp file (PaddleOCR 3.7 needs a path, not array)
             with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
                 tmp_path = tmp.name
-            cv2.imwrite(tmp_path, img_bgr)
+            cv2.imwrite(tmp_path, downscaled_img)
 
             start_base = time.time()
             raw_results = reader.ocr(tmp_path)
             logger.info(f"[TIMING] base PaddleOCR readtext took {time.time() - start_base:.2f} seconds")
 
             start_parse = time.time()
-            regions = _parse_paddleocr_output(raw_results, min_confidence, image_path, "base")
+            regions = _parse_paddleocr_output(raw_results, min_confidence, image_path, "base", scale, W, H)
             logger.info(f"[TIMING] parsing output took {time.time() - start_parse:.2f} seconds. Found {len(regions)} regions.")
 
             # --- DEFENSIVE DUAL-ENGINE TESSERACT FALLBACK ---
@@ -227,6 +255,198 @@ class OCRService:
                     os.unlink(tmp_path)
                 except Exception:
                     pass
+
+        # 4. Targeted High-Resolution OCR for Compliance Fields
+        target_keywords = [
+            'mrp', 'maximum retail price', 'rs', '₹', 'price', 
+            'net quantity', 'net qty', 'weight', 'volume', 
+            'best before', 'use by', 'expiry', 'mfg', 'manufactured', 
+            'pkd', 'packed', 'batch', 'lot', 'consumer care', 'customer care', 
+            'manufacturer', 'importer', 'country of origin', 'email', 'phone', 'address',
+            'fssai', 'lic', 'license', 'licence', 'pvt', 'ltd', 'private', 'limited', 'foods'
+        ]
+        
+        target_regions = []
+        for r in regions:
+            text_lower = r["text"].lower()
+            if any(k in text_lower for k in target_keywords):
+                target_regions.append(r)
+                
+        if target_regions:
+            try:
+                import numpy as np
+                from PIL import Image
+
+                from app.services.image_preprocessor import (
+                    _apply_exif_rotation,
+                    _to_rgb,
+                )
+                
+                orig_img = Image.open(image_path)
+                orig_img = _apply_exif_rotation(orig_img)
+                orig_img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+                orig_img = _to_rgb(orig_img)
+                orig_bgr = cv2.cvtColor(np.array(orig_img), cv2.COLOR_RGB2BGR)
+                
+                scale_x = orig_img.width / img_bgr.shape[1]
+                scale_y = orig_img.height / img_bgr.shape[0]
+                orig_rgb = cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2RGB)
+                
+                raw_boxes = []
+                for tr in target_regions:
+                    x1, y1, x2, y2 = tr["bbox"]
+                    w = x2 - x1
+                    h = y2 - y1
+                    cx1 = max(0, int((x1 - w * 1.5) * scale_x))
+                    cy1 = max(0, int((y1 - h * 3.0) * scale_y))
+                    cx2 = min(orig_img.width, int((x2 + w * 1.5) * scale_x))
+                    cy2 = min(orig_img.height, int((y2 + h * 3.0) * scale_y))
+                    if cx2 > cx1 and cy2 > cy1:
+                        raw_boxes.append([cx1, cy1, cx2, cy2])
+                
+                def merge_boxes(boxes):
+                    if not boxes:
+                        return []
+                    merged = [list(boxes[0])]
+                    for b in boxes[1:]:
+                        found = False
+                        for m in merged:
+                            if (b[0] <= m[2] + 50 and b[2] >= m[0] - 50 and
+                                b[1] <= m[3] + 50 and b[3] >= m[1] - 50):
+                                m[0] = min(m[0], b[0])
+                                m[1] = min(m[1], b[1])
+                                m[2] = max(m[2], b[2])
+                                m[3] = max(m[3], b[3])
+                                found = True
+                                break
+                        if not found:
+                            merged.append(list(b))
+                    return merged
+                
+                consolidated = merge_boxes(raw_boxes)
+                consolidated = consolidated[:2]
+                
+                logger.info(f"Targeted OCR: merged {len(target_regions)} keyword hits into {len(consolidated)} consolidated crops")
+                
+                all_variant_images = []
+                stitch_metadata = []
+                
+                for crop_box in consolidated:
+                    cx1, cy1, cx2, cy2 = crop_box
+                    crop = orig_rgb[cy1:cy2, cx1:cx2]
+                    gray_crop = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+                    
+                    variants = {}
+                    # Only use CLAHE to save latency (50% reduction in targeted OCR time)
+                    
+                    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+                    enhanced_crop = clahe.apply(gray_crop)
+                    variants["targeted_clahe"] = cv2.cvtColor(enhanced_crop, cv2.COLOR_GRAY2RGB)
+                    
+                    for var_name, var_img in variants.items():
+                        all_variant_images.append({
+                            "img": var_img,
+                            "meta": (scale_x, scale_y, cx1, cy1, var_name)
+                        })
+
+                if all_variant_images:
+                    padding = 30
+                    max_w = max(item["img"].shape[1] for item in all_variant_images)
+                    total_h = sum(item["img"].shape[0] for item in all_variant_images) + (padding * len(all_variant_images))
+                    
+                    canvas = np.full((total_h, max_w, 3), 255, dtype=np.uint8)
+                    
+                    current_y = 0
+                    for item in all_variant_images:
+                        h, w = item["img"].shape[:2]
+                        canvas[current_y:current_y+h, :w] = item["img"]
+                        
+                        scale_x_c, scale_y_c, cx1_c, cy1_c, var_name_c = item["meta"]
+                        stitch_metadata.append({
+                            "y_start": current_y,
+                            "y_end": current_y + h,
+                            "scale_x": scale_x_c,
+                            "scale_y": scale_y_c,
+                            "cx1": cx1_c,
+                            "cy1": cy1_c,
+                            "var_name": var_name_c
+                        })
+                        current_y += h + padding
+
+                    crop_tmp = None
+                    try:
+                        import tempfile
+                        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as ctmp:
+                            crop_tmp = ctmp.name
+                        cv2.imwrite(crop_tmp, cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR))
+                        
+                        stitch_raw = reader.ocr(crop_tmp)
+                        stitch_regions = _parse_paddleocr_output(stitch_raw, min_confidence, image_path, "stitched")
+                        
+                        multi_variant_text = []
+                        
+                        for cr in stitch_regions:
+                            cx1_s, cy1_s, cx2_s, cy2_s = cr["bbox"]
+                            
+                            # Find which variant this bbox belongs to
+                            matched_meta = None
+                            for meta in stitch_metadata:
+                                if meta["y_start"] <= cy1_s <= meta["y_end"]:
+                                    matched_meta = meta
+                                    break
+                            
+                            if matched_meta:
+                                local_cy1 = cy1_s - matched_meta["y_start"]
+                                local_cy2 = cy2_s - matched_meta["y_start"]
+                                
+                                mapped_bbox = [
+                                    int(matched_meta["cx1"] / matched_meta["scale_x"] + cx1_s / matched_meta["scale_x"]),
+                                    int(matched_meta["cy1"] / matched_meta["scale_y"] + local_cy1 / matched_meta["scale_y"]),
+                                    int(matched_meta["cx1"] / matched_meta["scale_x"] + cx2_s / matched_meta["scale_x"]),
+                                    int(matched_meta["cy1"] / matched_meta["scale_y"] + local_cy2 / matched_meta["scale_y"])
+                                ]
+                                cr["bbox"] = mapped_bbox
+                                cr["preprocessing_variant"] = matched_meta["var_name"]
+                                
+                                mapped_polygon = []
+                                for pt in cr["polygon"]:
+                                    local_py = pt[1] - matched_meta["y_start"]
+                                    mapped_polygon.append([
+                                        int(matched_meta["cx1"] / matched_meta["scale_x"] + pt[0] / matched_meta["scale_x"]),
+                                        int(matched_meta["cy1"] / matched_meta["scale_y"] + local_py / matched_meta["scale_y"])
+                                    ])
+                                cr["polygon"] = mapped_polygon
+                                
+                                cr["text"] = f"[TARGETED CROP] {cr['text']}"
+                                regions.append(cr)
+                                multi_variant_text.append(cr['text'].replace("[TARGETED CROP]", "").strip())
+                                
+                    except Exception as e:
+                        logger.warning(f"Targeted high-res stitched OCR failed: {e}")
+                    finally:
+                        if crop_tmp and os.path.exists(crop_tmp):
+                            try:
+                                os.unlink(crop_tmp)
+                            except Exception:
+                                pass
+                                
+                    # Consensus for MRP
+                    consensus_mrp = _parse_fragmented_mrp(multi_variant_text)
+                    if consensus_mrp:
+                        regions.append({
+                            "image_id": os.path.basename(image_path),
+                            "text": f"[TARGETED CROP] {consensus_mrp}",
+                            "confidence": 0.95,
+                            "bbox": [int(consolidated[0][0] / scale_x), int(consolidated[0][1] / scale_y), int(consolidated[0][2] / scale_x), int(consolidated[0][3] / scale_y)],
+                            "polygon": [],
+                            "ocr_engine": "Numeric Consensus Parser",
+                            "preprocessing_variant": "consensus",
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "orientation": 0.0
+                        })
+                        
+            except Exception as e:
+                logger.warning(f"Targeted high-res OCR failed (continuing with low-res): {e}")
 
         logger.info(f"OCR found {len(regions)} regions (including targeted crops) in '{image_path}'")
         return regions
