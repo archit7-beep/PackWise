@@ -55,7 +55,6 @@ class MetrologyData(BaseModel):
     unit_price: FieldObservation | None = None
     net_quantity: FieldObservation | None = None
     weight: FieldObservation | None = None
-    volume: FieldObservation | None = None
     
     # 3. Required Dates
     mfg_date: FieldObservation | None = None

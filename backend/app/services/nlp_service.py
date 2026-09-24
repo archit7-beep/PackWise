@@ -1,6 +1,7 @@
 import re
 from datetime import datetime
 from typing import Any
+import asyncio
 
 from app.core.logging import logger
 from app.schemas.extraction import (
@@ -55,17 +56,18 @@ class NLPService:
 
     # ── FSSAI ────────────────────────────────────────────────────────────
     _FSSAI_PATTERNS = [
+        re.compile(r'\b(?:FSSAI(?:\s*(?:LIC(?:ENSE|ENCE)?|NO)\.?)*\s*[:.-]?\s*)([12]\d{13})\b', re.IGNORECASE),
+        re.compile(r'\b(?:LIC(?:ENSE|ENCE)?(?:\.|\s*NO\.?)?\s*[:.-]?\s*)([12]\d{13})\b', re.IGNORECASE),
         re.compile(r'(?i)(?:fssai|f\.s\.s\.a\.i|fssa[il])\s*[:/\-\.\?;]?\s*(\d{14})'),
-        re.compile(r'(?i)(?:fssai|f\.s\.s\.a\.i|fssa[il])\s*[^\d]*?(\d{14})'),
-        re.compile(r'(?i)(?:lic(?:ense|ence)?\.?\s*(?:n[o0]\.?)?)\s*[:/\-\.\?;]?\s*(\d{14})'),
-        re.compile(r'(?i)(?:lic(?:ense|ence)?\.?\s*(?:n[o0]\.?)?)\s*[^\d]*?(\d{14})'),
-        re.compile(r'\b(1\d{13})\b')
+        re.compile(r'(?i)(?:lic(?:ense|ence)?\.?\s*(?:n[o0]\.?)?)\s*[:/\-\.\?;]?\s*(\d{14})')
     ]
 
     # ── Net Quantity & Volume ─────────────────────────────────────────────────────
     _NET_QTY_PATTERNS = [
-        re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content))\s*[:/\-\.\?;]?\s*(\d+(?:\.\d+)?\s*(?:g|gm|gms|kg|ml|l|ltr|litre|litres|pieces?|pcs?|nos?))\b'),
-        re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content))\s*[^a-zA-Z]*?(\d+(?:\.\d+)?\s*(?:g|gm|gms|kg|ml|l|ltr))\b')
+        # Priority 1: Must have "net", "qty", "weight", "wt", or "volume" label. (Also captures multipack info like "300g (150g x 2)")
+        re.compile(r'(?i)(?:net\s*(?:qty|quantity|weight|wt|vol|volume)?\s*[:\.]?\s*)([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b.*?(?:\([0-9]+\s*[A-Za-z]+\s*[xX]\s*[0-9]+[A-Za-z]*\))?)', re.IGNORECASE | re.DOTALL),
+        # Priority 2: Bare numbers (fallback)
+        re.compile(r'(?i)\b([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b)', re.IGNORECASE)
     ]
     
     _VOLUME_PATTERNS = [
@@ -295,53 +297,165 @@ class NLPService:
         self,
         raw_ocr_text: str,
         cv_font_hooks: dict[str, int] | None = None,
-        ocr_regions: list[dict] | None = None
+        ocr_regions: list[dict] | None = None,
+        use_llm: bool = True
     ) -> ExtractedProductData:
         """
-        Intelligent Hybrid Extraction: Tries Gemini LLM first, falls back to deterministic regex.
+        Reconciliation Engine: Runs Gemini LLM and Local Regex concurrently and merges best results.
         """
-        # Temporarily bypass Gemini LLM to test deterministic regex NLP on its own
-        if False and genai and settings.GEMINI_API_KEY:
-            llm_result = await self._extract_via_gemini(raw_ocr_text)
-            if llm_result:
-                # Add default confidence scores since LLM doesn't output them natively in our schema
-                # (In a production system, we could ask the LLM to output a confidence tuple)
-                return llm_result
+        tasks = [self._extract_via_regex(raw_ocr_text, cv_font_hooks, ocr_regions)]
+        
+        if use_llm and genai and settings.GEMINI_API_KEY:
+            tasks.append(self._extract_via_gemini(raw_ocr_text))
+            
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        
+        regex_result = results[0] if not isinstance(results[0], Exception) else None
+        
+        llm_result = None
+        if len(results) > 1 and not isinstance(results[1], Exception):
+            llm_result = results[1][0]
+        
+        if not llm_result:
+            if not regex_result:
+                logger.error("Both NLP extraction engines failed.")
+                return ExtractedProductData(metrology=MetrologyData())
+            logger.info("Using only Regex/GLiNER extraction (Gemini skipped or failed).")
+            return regex_result
+            
+        if not regex_result:
+            logger.info("Using only Gemini extraction (Regex failed).")
+            return llm_result
+            
+        logger.info("Reconciling results from both Gemini and Regex/GLiNER engines...")
+        return self._reconcile_results(llm_result, regex_result)
 
-        logger.info("Falling back to deterministic NLP extraction...")
-        return await self._extract_via_regex(raw_ocr_text, cv_font_hooks, ocr_regions)
+    def _reconcile_results(self, llm_data: ExtractedProductData, regex_data: ExtractedProductData) -> ExtractedProductData:
+        """
+        Merges two extraction results. 
+        Prefers non-null fields, and if both exist, prefers the one with higher confidence.
+        """
+        reconciled = ExtractedProductData(metrology=MetrologyData())
+        
+        def merge_fields(field_name, llm_val, regex_val):
+            if llm_val and not regex_val:
+                return llm_val
+            if regex_val and not llm_val:
+                return regex_val
+            if not llm_val and not regex_val:
+                return None
+                
+            # If both exist, check confidence
+            llm_conf = llm_val.confidence if hasattr(llm_val, 'confidence') and llm_val.confidence is not None else 0.95
+            reg_conf = regex_val.confidence if hasattr(regex_val, 'confidence') and regex_val.confidence is not None else 0.0
+            
+            # Give regex priority for Net Quantity if it matched a strict label (conf >= 0.9)
+            if field_name == "net_quantity" and reg_conf >= 0.9:
+                return regex_val
+            
+            return llm_val if llm_conf >= reg_conf else regex_val
 
-    async def _extract_via_gemini(self, raw_ocr_text: str) -> ExtractedProductData | None:
-        """Uses Google GenAI structured outputs to perfectly parse messy OCR."""
+        if llm_data.metrology or regex_data.metrology:
+            m_llm = llm_data.metrology or MetrologyData()
+            m_reg = regex_data.metrology or MetrologyData()
+            reconciled.metrology = MetrologyData()
+            
+            for field in m_llm.model_fields.keys():
+                best_val = merge_fields(field, getattr(m_llm, field), getattr(m_reg, field))
+                setattr(reconciled.metrology, field, best_val)
+                
+        if llm_data.packaging or regex_data.packaging:
+            p_llm = llm_data.packaging or PackagingData()
+            p_reg = regex_data.packaging or PackagingData()
+            reconciled.packaging = PackagingData()
+            
+            for field in p_llm.model_fields.keys():
+                best_val = merge_fields(field, getattr(p_llm, field), getattr(p_reg, field))
+                setattr(reconciled.packaging, field, best_val)
+                
+        reconciled.product_type = llm_data.product_type or regex_data.product_type
+        return reconciled
+
+    async def extract_from_image(self, image_path: str) -> ExtractedProductData:
+        """
+        True VLM Extraction: Bypasses PaddleOCR and passes the raw image directly to Gemini.
+        """
+        logger.info(f"Running True VLM Extraction on {image_path}")
+        if not (genai and settings.GEMINI_API_KEY):
+            logger.error("Gemini API Key missing. Cannot run True VLM Extraction.")
+            return ExtractedProductData(metrology=MetrologyData())
+            
+        llm_result, raw_ocr_text = await self._extract_via_gemini(raw_ocr_text="", image_path=image_path)
+        if not llm_result:
+            return ExtractedProductData(metrology=MetrologyData())
+            
+        logger.info(f"Gemini VLM extracted raw OCR text ({len(raw_ocr_text)} chars). Passing to Regex NLP engine...")
+        regex_result = await self._extract_via_regex(raw_ocr_text)
+        
+        logger.info("Reconciling results from both Gemini and Regex/GLiNER engines...")
+        return self._reconcile_results(llm_result, regex_result)
+
+    async def _extract_via_gemini(self, raw_ocr_text: str, image_paths: list[str] = None, image_path: str = None) -> tuple[ExtractedProductData | None, str]:
+        """Uses Google GenAI structured outputs to perfectly parse messy OCR or Raw Images."""
+        # Support both single and multiple image paths for backward compatibility
+        images_to_process = image_paths or []
+        if image_path and image_path not in images_to_process:
+            images_to_process.append(image_path)
+            
         candidate_models = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest']
         client = genai.Client(api_key=settings.GEMINI_API_KEY)
         
+        context_str = "the messy OCR text" if not images_to_process else "the provided images"
+        
         prompt = f"""
         You are an expert NLP extraction engine for Legal Metrology compliance.
-        Extract the following fields from the messy OCR text of a product package into valid JSON.
+        Extract the following fields from {context_str} of a product package into valid JSON.
+        The keys must EXACTLY match this schema.
         Format every field as an object containing "value" and optional "unit" (or null if missing):
         {{
+            "raw_ocr_text": "Transcribe all textual content visible in the image here.",
             "brand_name": {{"value": "..."}},
             "mrp": {{"value": 20.0}},
             "net_quantity": {{"value": 50.0, "unit": "g"}},
-            "month_and_year_of_manufacture_or_packing": {{"value": "03/2026"}},
-            "manufacturer_name_address": {{"value": "..."}},
-            "packer_name_address": {{"value": "..."}}
+            "mfg_date": {{"value": "03/2026"}},
+            "packing_date": {{"value": "03/2026"}},
+            "expiry_date": {{"value": "36 Months From MFD"}},
+            "batch": {{"value": "B123"}},
+            "lot": {{"value": "L123"}},
+            "manufacturer_details": {{"value": "..."}},
+            "packer_details": {{"value": "..."}},
+            "importer_details": {{"value": "..."}},
+            "country_of_origin": {{"value": "India"}},
+            "consumer_care_contact": {{"value": "..."}},
+            "email": {{"value": "..."}},
+            "phone": {{"value": "..."}},
+            "registered_address": {{"value": "..."}},
+            "fssai_license_number": {{"value": "..."}}
         }}
 
-        Fix any OCR typos naturally (e.g. 'rel1ance' -> 'Reliance', 'M.R.P 20' -> 20).
-        If a field is completely missing, return null for that field.
-
-        OCR TEXT:
-        {raw_ocr_text}
+        CRITICAL RULES:
+        1. For Net Quantity/Volume, you MUST separate the numeric value and the string unit (e.g., value: 300.0, unit: "g").
+        2. For Expiry Date, if an exact date isn't found but text like "36 Months from MFD" exists, extract that text!
+        3. Fix any OCR typos naturally (e.g. 'rel1ance' -> 'Reliance', 'M.R.P 20' -> 20).
+        4. If a field is completely missing, return null for that field.
         """
+        
+        if not images_to_process:
+            prompt += f"\nOCR TEXT:\n{raw_ocr_text}\n"
+
+        contents_payload = [prompt]
+        if images_to_process:
+            from PIL import Image
+            for img_p in images_to_process:
+                img = Image.open(img_p)
+                contents_payload.append(img)
 
         for model_name in candidate_models:
             try:
                 logger.info(f"Running Gemini LLM ({model_name}) for NLP Extraction...")
                 response = client.models.generate_content(
                     model=model_name,
-                    contents=prompt,
+                    contents=contents_payload,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         temperature=0.1
@@ -349,8 +463,11 @@ class NLPService:
                 )
                 
                 data = json.loads(response.text)
+                extracted_raw_text = data.pop("raw_ocr_text", "")
+                
                 if "metrology" not in data:
                     metrology_fields = {}
+                    packaging_fields = {}
                     for field_name, field_val in data.items():
                         if field_val is not None:
                             if isinstance(field_val, dict):
@@ -359,7 +476,8 @@ class NLPService:
                             else:
                                 val = field_val
                                 unit = None
-                            metrology_fields[field_name] = {
+                                
+                            obs = {
                                 "name": field_name,
                                 "value": val,
                                 "unit": unit,
@@ -369,15 +487,23 @@ class NLPService:
                                 "confidence": 0.95,
                                 "observation_status": "FOUND"
                             }
+                            
+                            if field_name == "fssai_license_number":
+                                packaging_fields[field_name] = obs
+                            else:
+                                metrology_fields[field_name] = obs
+                    
                     data = {"metrology": metrology_fields}
+                    if packaging_fields:
+                        data["packaging"] = packaging_fields
 
                 logger.info(f"Gemini Extraction Successful using model '{model_name}'.")
-                return ExtractedProductData.model_validate(data)
+                return ExtractedProductData.model_validate(data), extracted_raw_text
             except Exception as e:
                 logger.warning(f"Gemini LLM model '{model_name}' failed: {e}. Trying next fallback candidate if available.")
 
         logger.error("All Gemini LLM model candidates failed.")
-        return None
+        return None, ""
 
 
 
@@ -387,11 +513,21 @@ class NLPService:
             # Load model only once
             if not hasattr(self, 'gliner_model'):
                 logger.info("Loading GLiNER model (urchade/gliner_small-v2.1)...")
-                self.gliner_model = GLiNER.from_pretrained("urchade/gliner_small-v2.1")
+                self.gliner_model = GLiNER.from_pretrained("urchade/gliner_small-v2.1", local_files_only=True)
             
             clean_text = re.sub(r'\s+', ' ', full_text).strip()
-            labels = ["Brand Name", "Manufacturer Name", "Packer Name", "Address", "Customer Care Email", "Customer Care Phone"]
-            entities = self.gliner_model.predict_entities(clean_text, labels)
+            labels = ["Brand Name", "Manufacturer Name", "Packer Name", "Importer Name", "Address", "Customer Care Email", "Customer Care Phone", "Country of Origin"]
+            
+            # Chunking to avoid 384 token limit
+            words = clean_text.split()
+            chunk_size = 200
+            chunks = [' '.join(words[i:i + chunk_size]) for i in range(0, len(words), chunk_size)]
+            
+            entities = []
+            for chunk in chunks:
+                chunk_entities = self.gliner_model.predict_entities(chunk, labels)
+                entities.extend(chunk_entities)
+
             
             results = {}
             for ent in entities:
@@ -415,6 +551,9 @@ class NLPService:
         """
         Deterministic regex-based and spatial-based extraction from OCR text.
         """
+        if not ocr_regions and raw_ocr_text:
+            ocr_regions = [{"text": raw_ocr_text, "bbox": [0,0,0,0], "confidence": 0.95, "image_id": "img1"}]
+            
         logger.info("Running deterministic NLP extraction...")
         full = raw_ocr_text
 
@@ -511,6 +650,15 @@ class NLPService:
                 expiry_date = {"value": m_exp.group(1).upper(), "bbox": None, "confidence": 0.8}
 
         net_quantity = self._search_regions(ocr_regions, self._NET_QTY_PATTERNS)
+        
+        if not net_quantity:
+            # Fallback to full text for split bounding boxes
+            for pat in self._NET_QTY_PATTERNS:
+                match = pat.search(full)
+                if match:
+                    net_quantity = {"value": match.group(1).strip(), "bbox": None, "confidence": 0.9}
+                    break
+
         if not net_quantity and ocr_regions:
             qty_anchor = re.compile(r'(?i)(?:net\s*(?:weight|wt|qty|quantity|content|vol|volume))')
             qty_val_pattern = re.compile(r'(\d+(?:\.\d+)?\s*(?:g|gm|kg|ml|l))\b', re.IGNORECASE)
@@ -530,12 +678,23 @@ class NLPService:
 
         volume = self._search_regions(ocr_regions, self._VOLUME_PATTERNS)
         
-        manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
-        if not manufacturer and 'Manufacturer Name' in gliner_results and gliner_results['Manufacturer Name']['score'] > 0.5:
+        manufacturer = None
+        if 'Manufacturer Name' in gliner_results and gliner_results['Manufacturer Name']['score'] > 0.4:
             manufacturer = gliner_results['Manufacturer Name']
+        if not manufacturer:
+            manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
 
-        packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
-        importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
+        packer = None
+        if 'Packer Name' in gliner_results and gliner_results['Packer Name']['score'] > 0.4:
+            packer = gliner_results['Packer Name']
+        if not packer:
+            packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
+            
+        importer = None
+        if 'Importer Name' in gliner_results and gliner_results['Importer Name']['score'] > 0.4:
+            importer = gliner_results['Importer Name']
+        if not importer:
+            importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
         
         # Fallback for dynamic/ambiguous manufacturer references
         if manufacturer and packer:
@@ -558,11 +717,31 @@ class NLPService:
             return None
             
         consumer_care = _search_single_pattern(self._CONSUMER_CARE_PATTERN)
-        email = _search_single_pattern(self._EMAIL_PATTERN)
+        
+        email = None
+        if 'Customer Care Email' in gliner_results and gliner_results['Customer Care Email']['score'] > 0.4:
+            email = gliner_results['Customer Care Email']
+        if not email:
+            email = _search_single_pattern(self._EMAIL_PATTERN)
+            
+        phone = None
+        if 'Customer Care Phone' in gliner_results and gliner_results['Customer Care Phone']['score'] > 0.4:
+            phone = gliner_results['Customer Care Phone']
+        # Note: phone regex is not defined at class level, leaving as GLiNER only or None unless added later
+            
         website = _search_single_pattern(self._WEBSITE_PATTERN)
         
-        address = self._search_regions(ocr_regions, [self._ADDRESS_PATTERN])
-        country = self._search_regions(ocr_regions, self._COUNTRY_OF_ORIGIN_PATTERNS)
+        address = None
+        if 'Address' in gliner_results and gliner_results['Address']['score'] > 0.4:
+            address = gliner_results['Address']
+        if not address:
+            address = self._search_regions(ocr_regions, [self._ADDRESS_PATTERN])
+            
+        country = None
+        if 'Country of Origin' in gliner_results and gliner_results['Country of Origin']['score'] > 0.4:
+            country = gliner_results['Country of Origin']
+        if not country:
+            country = self._search_regions(ocr_regions, self._COUNTRY_OF_ORIGIN_PATTERNS)
         lot = self._search_regions(ocr_regions, [self._LOT_PATTERN])
         barcode = self._search_regions(ocr_regions, [self._BARCODE_PATTERN])
         licenses = self._search_regions(ocr_regions, [self._LICENSES_PATTERN])
@@ -761,8 +940,7 @@ class NLPService:
             generic_name_of_commodity=self._create_observation("generic_name", generic_name),
             mrp=self._create_observation("mrp", mrp, unit="INR"),
             unit_price=self._create_observation("unit_price", unit_price, unit="INR"),
-            net_quantity=self._create_observation("net_quantity", net_quantity),
-            volume=self._create_observation("volume", volume, unit="L"),
+            net_quantity=self._create_observation("net_quantity", net_quantity or volume),
             weight=None,
             best_before=self._create_observation("best_before", expiry_date),
             mfg_date=self._create_observation("mfg_date", mfg_date),

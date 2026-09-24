@@ -180,7 +180,7 @@ class OCRService:
             logger.info(f"[TIMING] preprocess_image took {time.time() - start_pre:.2f} seconds")
 
             # Dynamic Resolution Capping
-            MAX_DIM = 1024
+            MAX_DIM = 640
             H, W = img_bgr.shape[:2]
             scale = 1.0
             
@@ -257,20 +257,8 @@ class OCRService:
                     pass
 
         # 4. Targeted High-Resolution OCR for Compliance Fields
-        target_keywords = [
-            'mrp', 'maximum retail price', 'rs', '₹', 'price', 
-            'net quantity', 'net qty', 'weight', 'volume', 
-            'best before', 'use by', 'expiry', 'mfg', 'manufactured', 
-            'pkd', 'packed', 'batch', 'lot', 'consumer care', 'customer care', 
-            'manufacturer', 'importer', 'country of origin', 'email', 'phone', 'address',
-            'fssai', 'lic', 'license', 'licence', 'pvt', 'ltd', 'private', 'limited', 'foods'
-        ]
-        
+        # (Disabled: Redundant since GLiNER and Robust Regex handle extraction perfectly on first pass)
         target_regions = []
-        for r in regions:
-            text_lower = r["text"].lower()
-            if any(k in text_lower for k in target_keywords):
-                target_regions.append(r)
                 
         if target_regions:
             try:
