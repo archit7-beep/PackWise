@@ -330,11 +330,14 @@ class NLPService:
         logger.info("Reconciling results from both Gemini and Regex/GLiNER engines...")
         return self._reconcile_results(llm_result, regex_result)
 
-    def _reconcile_results(self, llm_data: ExtractedProductData, regex_data: ExtractedProductData) -> ExtractedProductData:
+    def _reconcile_results(self, llm_data: ExtractedProductData | None, regex_data: ExtractedProductData | None) -> ExtractedProductData:
         """
         Merges two extraction results. 
         Prefers non-null fields, and if both exist, prefers the one with higher confidence.
         """
+        if not llm_data: return regex_data
+        if not regex_data: return llm_data
+
         reconciled = ExtractedProductData(metrology=MetrologyData())
         
         def merge_fields(field_name, llm_val, regex_val):
@@ -678,23 +681,17 @@ class NLPService:
 
         volume = self._search_regions(ocr_regions, self._VOLUME_PATTERNS)
         
-        manufacturer = None
-        if 'Manufacturer Name' in gliner_results and gliner_results['Manufacturer Name']['score'] > 0.4:
+        manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
+        if not manufacturer and 'Manufacturer Name' in gliner_results and gliner_results['Manufacturer Name']['score'] > 0.75:
             manufacturer = gliner_results['Manufacturer Name']
-        if not manufacturer:
-            manufacturer = self._search_multiline_block(ocr_regions, self._MFR_PATTERNS)
 
-        packer = None
-        if 'Packer Name' in gliner_results and gliner_results['Packer Name']['score'] > 0.4:
+        packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
+        if not packer and 'Packer Name' in gliner_results and gliner_results['Packer Name']['score'] > 0.75:
             packer = gliner_results['Packer Name']
-        if not packer:
-            packer = self._search_multiline_block(ocr_regions, self._PACKER_PATTERNS)
             
-        importer = None
-        if 'Importer Name' in gliner_results and gliner_results['Importer Name']['score'] > 0.4:
+        importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
+        if not importer and 'Importer Name' in gliner_results and gliner_results['Importer Name']['score'] > 0.75:
             importer = gliner_results['Importer Name']
-        if not importer:
-            importer = self._search_multiline_block(ocr_regions, self._IMPORTER_PATTERNS)
         
         # Fallback for dynamic/ambiguous manufacturer references
         if manufacturer and packer:
@@ -718,11 +715,9 @@ class NLPService:
             
         consumer_care = _search_single_pattern(self._CONSUMER_CARE_PATTERN)
         
-        email = None
-        if 'Customer Care Email' in gliner_results and gliner_results['Customer Care Email']['score'] > 0.4:
+        email = _search_single_pattern(self._EMAIL_PATTERN)
+        if not email and 'Customer Care Email' in gliner_results and gliner_results['Customer Care Email']['score'] > 0.75:
             email = gliner_results['Customer Care Email']
-        if not email:
-            email = _search_single_pattern(self._EMAIL_PATTERN)
             
         phone = None
         if 'Customer Care Phone' in gliner_results and gliner_results['Customer Care Phone']['score'] > 0.4:
@@ -731,17 +726,13 @@ class NLPService:
             
         website = _search_single_pattern(self._WEBSITE_PATTERN)
         
-        address = None
-        if 'Address' in gliner_results and gliner_results['Address']['score'] > 0.4:
+        address = self._search_regions(ocr_regions, [self._ADDRESS_PATTERN])
+        if not address and 'Address' in gliner_results and gliner_results['Address']['score'] > 0.75:
             address = gliner_results['Address']
-        if not address:
-            address = self._search_regions(ocr_regions, [self._ADDRESS_PATTERN])
             
-        country = None
-        if 'Country of Origin' in gliner_results and gliner_results['Country of Origin']['score'] > 0.4:
+        country = self._search_regions(ocr_regions, self._COUNTRY_OF_ORIGIN_PATTERNS)
+        if not country and 'Country of Origin' in gliner_results and gliner_results['Country of Origin']['score'] > 0.75:
             country = gliner_results['Country of Origin']
-        if not country:
-            country = self._search_regions(ocr_regions, self._COUNTRY_OF_ORIGIN_PATTERNS)
         lot = self._search_regions(ocr_regions, [self._LOT_PATTERN])
         barcode = self._search_regions(ocr_regions, [self._BARCODE_PATTERN])
         licenses = self._search_regions(ocr_regions, [self._LICENSES_PATTERN])
@@ -753,7 +744,7 @@ class NLPService:
         if brand and any(w in brand["value"].lower().split() for w in _BRAND_NOISE_WORDS):
             logger.info(f"Brand regex match rejected (noise words): '{brand['value']}'")
             brand = None
-        if 'Brand Name' in gliner_results and gliner_results['Brand Name']['score'] > 0.6:
+        if not brand and 'Brand Name' in gliner_results and gliner_results['Brand Name']['score'] > 0.75:
             brand = gliner_results['Brand Name']
 
         
@@ -968,15 +959,16 @@ class NLPService:
         total_fields = len(MetrologyData.model_fields)
         confidence = round(found_fields / total_fields, 2) if total_fields > 0 else 0.0
 
-        # Determine product type
+        # Determine product type (use regex word boundaries to prevent 'sulfate' matching 'fat')
         food_keywords = ["fssai", "nutrition", "energy", "carbohydrate", "fat", "sugar", "calories", "serving", "kcal"]
         cosmetic_keywords = ["shampoo", "conditioner", "hair", "skin", "lotion", "cream", "body", "soap", "cleanser", "moisturizer", "cosmetic", "therapy", "toothpaste", "dental", "brush", "teeth", "fluoride"]
         
         product_type = "non-food"
         full_lower = full.lower()
-        if any(kw in full_lower for kw in cosmetic_keywords):
+        
+        if any(re.search(rf'\b{kw}\b', full_lower) for kw in cosmetic_keywords):
             product_type = "cosmetic"
-        elif fssai or any(kw in full_lower for kw in food_keywords):
+        elif fssai or any(re.search(rf'\b{kw}\b', full_lower) for kw in food_keywords):
             product_type = "food"
 
         return ExtractedProductData(

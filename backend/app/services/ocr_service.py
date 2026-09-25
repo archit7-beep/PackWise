@@ -46,7 +46,7 @@ def _get_reader():
             _paddleocr_reader = PaddleOCR(
                 use_textline_orientation=True, 
                 use_doc_orientation_classify=False, 
-                det_limit_side_len=960, 
+                det_limit_side_len=1920, 
                 det_limit_type='max',
                 lang='en', 
                 ocr_version='PP-OCRv3',
@@ -179,20 +179,11 @@ class OCRService:
             img_bgr = preprocess_image(image_path, auto_deskew=True)
             logger.info(f"[TIMING] preprocess_image took {time.time() - start_pre:.2f} seconds")
 
-            # Dynamic Resolution Capping
-            MAX_DIM = 640
+            # The image is already capped at 1200px width by image_preprocessor.py
+            # Do NOT downscale it further to 640px, otherwise tiny text (MRP/Expiry) becomes completely illegible.
             H, W = img_bgr.shape[:2]
             scale = 1.0
-            
-            if max(H, W) > MAX_DIM:
-                scale = MAX_DIM / float(max(H, W))
-                new_w = int(round(W * scale))
-                new_h = int(round(H * scale))
-                downscaled_img = cv2.resize(img_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
-                logger.info(f"[TIMING] Downscaled image {W}x{H} -> {new_w}x{new_h} (scale: {scale:.4f})")
-            else:
-                downscaled_img = img_bgr
-                logger.info(f"[TIMING] Image kept at original size {W}x{H} (scale: {scale:.4f})")
+            downscaled_img = img_bgr
 
             # Save image to a temp file (PaddleOCR 3.7 needs a path, not array)
             with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
