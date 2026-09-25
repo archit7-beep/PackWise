@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.packwise.app.data.*
 import com.packwise.app.ui.theme.*
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun StatusBadge(
@@ -32,6 +33,9 @@ fun StatusBadge(
         color = textColor,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = InterFontFamily,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .background(bg, RoundedCornerShape(4.dp))
             .border(1.dp, textColor.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
@@ -57,6 +61,9 @@ fun InspectionStatusBadge(
         color = textColor,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
+        fontFamily = InterFontFamily,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .background(bg, RoundedCornerShape(4.dp))
             .border(1.dp, textColor.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
@@ -81,6 +88,9 @@ fun FindingResultBadge(
         color = textColor,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = InterFontFamily,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .background(bg, RoundedCornerShape(4.dp))
             .border(1.dp, textColor.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
@@ -104,6 +114,9 @@ fun SeverityBadge(
         color = textColor,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = InterFontFamily,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .background(bg, RoundedCornerShape(4.dp))
             .border(1.dp, textColor.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
@@ -127,7 +140,10 @@ fun RoleBadge(
         color = textColor as Color,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = InterFontFamily,
         letterSpacing = 0.5.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .background(bg as Color, RoundedCornerShape(50))
             .border(1.dp, borderColor as Color, RoundedCornerShape(50))

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.packwise.app.ui.theme.*
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun MetricCard(
@@ -44,15 +45,21 @@ fun MetricCard(
                 text = label,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
+                fontFamily = InterFontFamily,
                 color = TextSecondary,
                 letterSpacing = 0.3.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = value,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = InterFontFamily,
+                color = NavyPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

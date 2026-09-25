@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.packwise.app.data.*
@@ -101,7 +102,15 @@ fun FindingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(finding.ruleCode, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                            Text(
+                                text = finding.ruleCode, 
+                                fontWeight = FontWeight.ExtraBold, 
+                                fontSize = 13.sp, 
+                                color = NavyPrimary, 
+                                fontFamily = InterFontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FindingResultBadge(result = finding.resultState)
                                 SeverityBadge(severity = finding.severity)

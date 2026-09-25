@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.packwise.app.data.ComplianceOutcome
@@ -53,10 +55,12 @@ fun InspectionDetailScreen(
                         ) {
                             Text(
                                 text = insp.inspectionNumber,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp,
                                 color = NavyPrimary,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = InterFontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (insp.overallOutcome == ComplianceOutcome.POTENTIAL_NON_COMPLIANCE) {
                                 Box(
@@ -194,7 +198,25 @@ fun InspectionDetailScreen(
 @Composable
 private fun DetailRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontSize = 13.sp, color = TextSecondary)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+        Text(
+            text = label, 
+            fontSize = 13.sp, 
+            color = TextSecondary,
+            fontFamily = InterFontFamily,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        )
+        Text(
+            text = value, 
+            fontSize = 13.sp, 
+            fontWeight = FontWeight.Normal, 
+            color = TextPrimary,
+            fontFamily = InterFontFamily,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.5f),
+            textAlign = TextAlign.End
+        )
     }
 }
