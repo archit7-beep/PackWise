@@ -20,7 +20,7 @@ from app.database.models import (
 from app.schemas.extraction import ExtractedProductData
 
 
-async def create_inspection(db: AsyncSession, storage_paths: list[str]) -> Inspection:
+async def create_inspection(db: AsyncSession, storage_paths: list[str], inspector_id: uuid.UUID = None) -> Inspection:
     """
     Creates an Inspection and its corresponding Images in the database.
     This service assumes the physical files have already been stored by the StorageService.
@@ -32,7 +32,8 @@ async def create_inspection(db: AsyncSession, storage_paths: list[str]) -> Inspe
         # Create Inspection
         new_inspection = Inspection(
             id=inspection_id,
-            status=InspectionStatus.CREATED.value
+            status=InspectionStatus.CREATED.value,
+            inspector_id=inspector_id
         )
         db.add(new_inspection)
         
@@ -268,4 +269,32 @@ async def get_compliance_result(db: AsyncSession, inspection_id: uuid.UUID) -> C
     except Exception as e:
         logger.error(f"Failed to retrieve compliance for inspection {inspection_id}: {e!s}")
         raise PackWiseException(message="Database error while retrieving compliance.", code="DATABASE_ERROR", status_code=500) from e
-
+async def get_inspections(
+    db: AsyncSession, 
+    skip: int = 0, 
+    limit: int = 10,
+    inspector_id: uuid.UUID = None,
+    status: str = None
+) -> list[Inspection]:
+    """
+    Retrieve a paginated list of inspections, optionally filtered.
+    """
+    try:
+        stmt = select(Inspection).options(
+            selectinload(Inspection.images),
+            selectinload(Inspection.extracted_product),
+            selectinload(Inspection.compliance_result)
+        )
+        
+        if inspector_id:
+            stmt = stmt.where(Inspection.inspector_id == inspector_id)
+        if status:
+            stmt = stmt.where(Inspection.status == status)
+            
+        stmt = stmt.order_by(Inspection.created_at.desc()).offset(skip).limit(limit)
+        
+        result = await db.execute(stmt)
+        return list(result.scalars().all())
+    except Exception as e:
+        logger.error(f"Failed to retrieve inspections list: {e!s}")
+        raise PackWiseException(message="Database error while retrieving inspections.", code="DATABASE_ERROR", status_code=500) from e

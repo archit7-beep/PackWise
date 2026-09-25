@@ -35,6 +35,8 @@ KNOWN_VALIDATION_TYPES = {
     "visibility_flags_check",
     "placement_check",
     "contrast_check",
+    "price_tampering_check",
+    "schedule_ii_font_height_check",
     # V2 Section 28 -- Misleading / Non-Standard Declarations
     "price_quantity_consistency_check",
     "ambiguous_quantity_check",

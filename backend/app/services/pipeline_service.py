@@ -43,13 +43,44 @@ class PipelineService:
                 if not image_paths:
                     logger.warning(f"Inspection {inspection_id} has no images.")
 
-                # ── 2. OCR ──────────────────────────────────────────────
-                t0 = time.perf_counter()
-                ocr_data = await ocr_service.extract_text_from_images(image_paths)
-                timings["ocr"] = (time.perf_counter() - t0) * 1000
+                # ── 2. Parallel Extraction: OCR/NLP vs VLM ─────────────────────────
+                import asyncio
+                from app.schemas.extraction import ExtractedProductData, MetrologyData
+                
+                async def run_ocr_and_nlp():
+                    t_ocr = time.perf_counter()
+                    ocr_res = await ocr_service.extract_text_from_images(image_paths)
+                    timings["ocr"] = (time.perf_counter() - t_ocr) * 1000
+                    
+                    full_txt = ocr_res.get("full_text", "")
+                    regs = ocr_res.get("regions", [])
+                    
+                    t_nlp = time.perf_counter()
+                    nlp_res = await nlp_service.extract_from_ocr(full_txt, ocr_regions=regs)
+                    timings["nlp"] = (time.perf_counter() - t_nlp) * 1000
+                    return ocr_res, nlp_res
+                    
+                async def run_vlm():
+                    t_vlm = time.perf_counter()
+                    empty_nlp = ExtractedProductData(metrology=MetrologyData())
+                    # Force Gemini to act as a pure VLM by passing no OCR text
+                    vlm_res, _ = await llm_verification_service.refine_product_data(
+                        "", empty_nlp, image_paths=image_paths
+                    )
+                    timings["llm_vlm"] = (time.perf_counter() - t_vlm) * 1000
+                    return vlm_res
 
+                t_parallel = time.perf_counter()
+                (ocr_data, nlp_data), vlm_data = await asyncio.gather(
+                    run_ocr_and_nlp(),
+                    run_vlm()
+                )
+                timings["parallel_extraction_total"] = (time.perf_counter() - t_parallel) * 1000
+                
+                # Validate and Save OCR
                 try:
                     validated_ocr = OCRResult(**ocr_data)
+                    await save_ocr_result(db, inspection_id, validated_ocr.model_dump())
                 except ValidationError as e:
                     logger.error(f"OCR validation failed: {e}")
                     raise PackWiseException(
@@ -58,28 +89,11 @@ class PipelineService:
                         status_code=500,
                     ) from e
 
-                await save_ocr_result(db, inspection_id, validated_ocr.model_dump())
-
-                # ── 3. Deterministic NLP ────────────────────────────────
-                full_text = ocr_data.get("full_text", "")
-                regions = ocr_data.get("regions", [])
-                t0 = time.perf_counter()
-                nlp_data = await nlp_service.extract_from_ocr(
-                    raw_ocr_text=full_text,
-                    ocr_regions=regions
-                )
-                timings["nlp"] = (time.perf_counter() - t0) * 1000
-
-                # ── 4. Optional LLM Refinement ─────────────────────────
-                t0 = time.perf_counter()
-                verified_data, field_sources = await llm_verification_service.refine_product_data(
-                    full_text, nlp_data, image_paths=image_paths
-                )
-                timings["llm_refinement"] = (time.perf_counter() - t0) * 1000
-
+                # ── 3. Reconcile Parallel Outputs ──────────────────────────────────
+                verified_data, field_sources = llm_verification_service._merge_nlp_with_llm(nlp_data, vlm_data)
+                
                 # Log field sources
                 m = verified_data.metrology
-                
                 def _get_val(obs):
                     if hasattr(obs, 'value'):
                         return obs.value
@@ -119,8 +133,9 @@ class PipelineService:
 
                 # ── 6. Optional LLM Advisory ───────────────────────────
                 t0 = time.perf_counter()
+                full_text = ocr_data.get("full_text", "")
                 llm_advisory = await llm_verification_service.verify_compliance(
-                    full_text, verified_data, validated_compliance
+                    full_text, verified_data, validated_compliance, image_paths=image_paths
                 )
                 timings["llm_advisory"] = (time.perf_counter() - t0) * 1000
 

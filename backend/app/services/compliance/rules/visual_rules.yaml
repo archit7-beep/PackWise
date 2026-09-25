@@ -22,8 +22,8 @@
   applies_to_categories: ["all"]
   effective_from: "2011-03-01"
   source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
-  validation_type: "letter_height_flag"
-  field: "mrp_height_px"
+  validation_type: "schedule_ii_font_height_check"
+  field: "mrp_height_mm"
   fix_example: "Verify MRP and net quantity print at minimum 1mm height (2mm if embossed) per Table I"
   penalty_tiers:
     first_offence_max: 5000

@@ -263,11 +263,90 @@ def _contrast_check(values: dict, rule: RuleSchema) -> tuple[str, str, str]:
     return ("pass", f"contrast ratio {ratio:.1f}", f"Measured contrast ratio {ratio:.1f} is clearly conspicuous.")
 
 
+def _price_tampering_check(values: dict, rule: RuleSchema) -> tuple[str, str, str]:
+    """
+    Rule 11 compliance: Alteration, overwriting, sticker over original MRP, or multiple conflicting MRPs.
+    """
+    flags = values.get(rule.field) or values.get("mrp_tampering_flags")
+    if flags is None:
+        candidates = values.get("mrp_candidates") or []
+        if isinstance(candidates, list) and len(candidates) > 1:
+            return (
+                "fail",
+                f"Multiple MRP declarations detected: {candidates}",
+                "Rule 11 violation: Multiple or overwritten MRP declarations found on package. Price tampering or sticker overlay detected."
+            )
+        return ("pass", "no tampering detected", "No evidence of price tampering, overwriting, or sticker overlay.")
+
+    if isinstance(flags, str):
+        flags = [f.strip() for f in flags.split(",") if f.strip()]
+    if flags:
+        return (
+            "fail",
+            ", ".join(flags),
+            f"Rule 11 violation: Price tampering detected on MRP declaration: {', '.join(flags)}."
+        )
+    return ("pass", "no tampering detected", "No price tampering or sticker overlay detected on MRP.")
+
+
+def _schedule_ii_font_height_check(values: dict, rule: RuleSchema) -> tuple[str, str, str]:
+    """
+    Schedule II (Table I) Font Height Calibration & Enforcement:
+    Evaluates letter height in mm against Principal Display Panel (PDP) area:
+    - PDP <= 50 cm² -> 1.0 mm (embossed 2.0 mm)
+    - 50 cm² < PDP <= 100 cm² -> 1.5 mm (embossed 3.0 mm)
+    - 100 cm² < PDP <= 500 cm² -> 2.0 mm (embossed 4.0 mm)
+    - 500 cm² < PDP <= 2500 cm² -> 4.0 mm (embossed 6.0 mm)
+    - PDP > 2500 cm² -> 6.0 mm (embossed 6.0 mm)
+    """
+    height_mm = values.get("mrp_height_mm") or values.get("letter_height_mm")
+    pdp_area_cm2 = values.get("pdp_area_cm2") or values.get("principal_display_panel_area_cm2", 150)
+    is_embossed = bool(values.get("is_embossed", False))
+
+    if height_mm is None:
+        height_px = values.get("mrp_height_px") or values.get("letter_height_px")
+        px_to_mm_ratio = values.get("px_to_mm_ratio")
+        if height_px is not None and px_to_mm_ratio is not None:
+            height_mm = round(float(height_px) * float(px_to_mm_ratio), 2)
+        else:
+            found_str = f"{height_px}px (uncalibrated)" if height_px is not None else "(not measured)"
+            return (
+                "evidence_insufficient", found_str,
+                "Letter height in mm requires a calibrated reference scale (e.g. barcode width) to evaluate against Schedule II / Table I minimums."
+            )
+
+    pdp = float(pdp_area_cm2)
+    if pdp <= 50:
+        req_min = 2.0 if is_embossed else 1.0
+    elif pdp <= 100:
+        req_min = 3.0 if is_embossed else 1.5
+    elif pdp <= 500:
+        req_min = 4.0 if is_embossed else 2.0
+    elif pdp <= 2500:
+        req_min = 6.0 if is_embossed else 4.0
+    else:
+        req_min = 6.0
+
+    if float(height_mm) < req_min:
+        return (
+            "fail",
+            f"{height_mm}mm (required min {req_min}mm for PDP {pdp}cm²)",
+            f"Rule 9(3) / Schedule II Table I violation: Letter height of {height_mm}mm is below statutory minimum of {req_min}mm for PDP area {pdp}cm²."
+        )
+    return (
+        "pass",
+        f"{height_mm}mm >= {req_min}mm",
+        f"Letter height of {height_mm}mm satisfies Schedule II Table I requirement ({req_min}mm for PDP {pdp}cm²)."
+    )
+
+
 VISUAL_VALIDATORS = {
     "letter_height_flag": _letter_height_flag,
     "visibility_flags_check": _visibility_flags_check,
     "placement_check": _placement_check,
     "contrast_check": _contrast_check,
+    "price_tampering_check": _price_tampering_check,
+    "schedule_ii_font_height_check": _schedule_ii_font_height_check,
 }
 
 

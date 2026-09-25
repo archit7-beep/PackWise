@@ -128,6 +128,34 @@ def _enhance_contrast(img_bgr: np.ndarray) -> np.ndarray:
     return cv2.merge(enhanced)
 
 
+class ImageQualityError(ValueError):
+    """Exception raised when an uploaded image fails the pre-flight quality checks."""
+    pass
+
+def validate_image_quality(img_bgr: np.ndarray, min_blur: float = 100.0, max_glare: float = 0.15, min_contrast: float = 20.0):
+    """
+    Validates if the image meets the minimum quality requirements for OCR processing.
+    Raises ImageQualityError if it fails.
+    """
+    img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    
+    blur_score = estimate_blur(img_gray)
+    glare_ratio = estimate_glare(img_bgr)
+    contrast_score = estimate_contrast(img_gray)
+    
+    logger.debug(f"Quality Check - Blur: {blur_score:.2f}, Glare: {glare_ratio:.4f}, Contrast: {contrast_score:.2f}")
+
+    if blur_score < min_blur:
+        raise ImageQualityError(f"Image is too blurry (score: {blur_score:.1f} < {min_blur}). Please hold the camera steady and retake.")
+        
+    if glare_ratio > max_glare:
+        raise ImageQualityError(f"Image has too much glare (ratio: {glare_ratio:.2f} > {max_glare}). Please avoid using direct flash or reflections.")
+        
+    if contrast_score < min_contrast:
+        raise ImageQualityError(f"Image contrast is too low (score: {contrast_score:.1f} < {min_contrast}). Please ensure good lighting.")
+        
+    return blur_score, glare_ratio, contrast_score
+
 def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
     """
     Full robust preprocessing pipeline for packaging images.
@@ -153,14 +181,12 @@ def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
 
     # Convert to OpenCV BGR
     img_bgr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
-    img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
 
     # Calculate metrics
+    img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     blur_score = estimate_blur(img_gray)
     glare_ratio = estimate_glare(img_bgr)
     contrast_score = estimate_contrast(img_gray)
-
-    logger.debug(f"Metrics - Blur: {blur_score:.2f}, Glare: {glare_ratio:.4f}, Contrast: {contrast_score:.2f}")
 
     # 3. Auto-deskew tilted packaging
     if auto_deskew:
@@ -169,10 +195,8 @@ def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
             img_bgr = _deskew_image(img_bgr, skew_angle)
 
     # 4. Enhance contrast conditionally
-    # Apply CLAHE if contrast is low (<50) or if there is excessive glare that might wash out text
     if contrast_score < 55.0 or glare_ratio > 0.05:
         logger.info("Applying CLAHE contrast enhancement due to image metrics.")
         img_bgr = _enhance_contrast(img_bgr)
 
-    # PaddleOCR expects BGR format (equivalent to cv2.imread output)
     return img_bgr

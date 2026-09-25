@@ -109,28 +109,21 @@ class LLMVerificationService:
 
     def _refine_product_data_sync(self, ocr_text: str, nlp_data_json: str, image_paths: list[str] = None) -> dict:
         prompt = f"""
-        You are an expert product data extraction assistant for Indian food packaging.
-        You are given the product packaging image(s) AND OCR text extracted from them.
+        You are an expert Vision-Language Model (VLM) for Indian Legal Metrology packaging compliance.
+        You are looking directly at raw images of product packaging.
         
-        Your task: Extract ALL mandatory labelling fields from the image.
-        The OCR text may be incomplete or contain errors — USE THE IMAGE as your primary source.
+        Your task: Extract ALL mandatory labelling fields from the images with MAXIMUM accuracy.
         
-        CRITICAL RULES:
-        1. Read the actual image carefully for MRP, Net Weight, Best Before, FSSAI, Manufacturer, etc.
-        2. Extract MRP as just the number (e.g. "10" not "MRP Rs. 10").
-        3. Extract Net Quantity with units (e.g. "22g", "100 ml").
-        4. Extract FSSAI license number — it's a 14-digit number near the FSSAI logo.
-        5. Extract manufacturer name and address.
-        6. Extract packing date (PKD) and expiry date if visible.
-        7. Extract Best Before — if it says "Best Before X months from packaging" return that text.
-        8. Extract consumer care phone/email if visible.
-        9. Do NOT invent data that is not on the package.
-        
-        OCR Text (may be incomplete):
-        {ocr_text}
-        
-        Previous NLP Extraction (may be incomplete):
-        {nlp_data_json}
+        CRITICAL ANTI-HALLUCINATION RULES:
+        1. ONLY extract information that you can visually see in the image. DO NOT guess, assume, or infer.
+        2. If a field is cut off, blurry, or missing, leave it as null/empty. DO NOT invent it.
+        3. Extract MRP as just the number (e.g. "120" not "MRP Rs. 120").
+        4. Extract Net Quantity with units (e.g. "180g", "100 ml").
+        5. Extract FSSAI license number — it is strictly a 14-digit number.
+        6. Extract manufacturer name and full address EXACTLY as written.
+        7. Extract packing date (PKD) and expiry date exactly as written.
+        8. Extract Best Before exactly as written.
+        9. Extract consumer care phone/email exactly as written.
         """
 
         if not self.client:
@@ -188,9 +181,8 @@ class LLMVerificationService:
             for f in nlp_data.metrology.model_fields
         }
 
-        # Temporarily bypass Gemini LLM everywhere
-        if True or not settings.GEMINI_API_KEY:
-            logger.warning("GEMINI_API_KEY bypassed. Skipping LLM refinement.")
+        if not settings.GEMINI_API_KEY:
+            logger.warning("GEMINI_API_KEY is missing. Skipping LLM refinement.")
             return nlp_data, default_sources
 
         timeout = int(os.environ.get("LLM_REFINEMENT_TIMEOUT_SECONDS", 15))
@@ -234,7 +226,7 @@ class LLMVerificationService:
     # ── LLM Compliance Advisory ─────────────────────────────────────────
 
     def _verify_compliance_sync(
-        self, ocr_text: str, product_data_json: str, deterministic_result_json: str
+        self, ocr_text: str, product_data_json: str, deterministic_result_json: str, image_paths: list[str] = None
     ) -> dict:
         prompt = f"""
         You are an expert Legal Metrology compliance verification assistant.
@@ -269,7 +261,23 @@ class LLMVerificationService:
             return {"status": "UNVERIFIED", "message": "GenAI client not initialized"}
 
         try:
+            import io
+            from PIL import Image
             from google.genai import types
+
+            contents = []
+            if image_paths:
+                for img_path in image_paths[:2]:
+                    try:
+                        with Image.open(img_path) as img:
+                            img.thumbnail((1000, 1000), Image.Resampling.LANCZOS)
+                            img_byte_arr = io.BytesIO()
+                            img.save(img_byte_arr, format='JPEG', quality=85)
+                            img_bytes = img_byte_arr.getvalue()
+                        contents.append(types.Part.from_bytes(data=img_bytes, mime_type='image/jpeg'))
+                    except Exception as e:
+                        logger.warning(f"Failed to load/resize image for advisory LLM: {e}")
+            contents.append(prompt)
 
             config = types.GenerateContentConfig(
                 response_mime_type='application/json',
@@ -278,7 +286,7 @@ class LLMVerificationService:
             )
             response = self.client.models.generate_content(
                 model="gemini-3.5-flash-lite",
-                contents=prompt,
+                contents=contents,
                 config=config
             )
 
@@ -308,6 +316,7 @@ class LLMVerificationService:
         ocr_text: str,
         product_data: ExtractedProductData,
         deterministic_result: ComplianceResultCreate,
+        image_paths: list[str] = None
     ) -> dict:
         """
         Advisory cross-check with hard wall-clock timeout.
@@ -319,10 +328,9 @@ class LLMVerificationService:
             "references": [],
         }
 
-        # Temporarily bypass Gemini LLM everywhere
-        if True or not settings.GEMINI_API_KEY:
-            logger.warning("GEMINI_API_KEY bypassed. Skipping advisory.")
-            unverified["message"] = "LLM advisory unavailable (bypassed)."
+        if not settings.GEMINI_API_KEY:
+            logger.warning("GEMINI_API_KEY is missing. Skipping advisory.")
+            unverified["message"] = "LLM advisory unavailable (no API key)."
             return unverified
 
         timeout = int(os.environ.get("LLM_ADVISORY_TIMEOUT_SECONDS", 8))
@@ -334,6 +342,7 @@ class LLMVerificationService:
                     ocr_text,
                     product_data.model_dump_json(),
                     deterministic_result.model_dump_json(),
+                    image_paths
                 ),
                 timeout=timeout,
             )

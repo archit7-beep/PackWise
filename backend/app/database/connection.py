@@ -20,6 +20,9 @@ engine_kwargs = {
 if settings.TESTING:
     engine_kwargs["poolclass"] = NullPool
 
+if "asyncpg" in db_url:
+    engine_kwargs["connect_args"] = {"statement_cache_size": 0}
+
 engine = create_async_engine(
     db_url,
     **engine_kwargs

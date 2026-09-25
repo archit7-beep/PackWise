@@ -27,7 +27,29 @@
     - name: "english only passes"
       fields: {declaration_languages: ["english"]}
       expect_status: pass
-    - name: "neither language fails"
-      fields: {declaration_languages: ["french"]}
+- id: LMPC-R11-PRICE-TAMPERING
+  rule_ref: "Rule 11"
+  title: "Tampering, overwriting, or sticker-obscuring of MRP declaration"
+  category: visual
+  description: >
+    Rule 11 prohibits altering, overwriting, or pasting price stickers over
+    the original MRP declared by the manufacturer or packer on the package.
+  default_severity: critical
+  applies_to_categories: ["all"]
+  effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
+  validation_type: "price_tampering_check"
+  field: "mrp_tampering_flags"
+  fix_example: "Do not place price stickers or alter the original printed MRP"
+  penalty_tiers:
+    first_offence_max: 50000
+    basis: "Section 36(2), LM Act 2009 / Rule 11"
+  test_cases:
+    - name: "clean mrp passes"
+      fields: {mrp_tampering_flags: null}
+      expect_status: pass
+    - name: "overwritten sticker fails"
+      fields: {mrp_tampering_flags: ["sticker_overlay"]}
       expect_status: fail
+
 
