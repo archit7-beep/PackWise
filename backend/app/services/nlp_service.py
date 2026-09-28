@@ -65,9 +65,7 @@ class NLPService:
     # ── Net Quantity & Volume ─────────────────────────────────────────────────────
     _NET_QTY_PATTERNS = [
         # Priority 1: Must have "net", "qty", "weight", "wt", or "volume" label. (Also captures multipack info like "300g (150g x 2)")
-        re.compile(r'(?i)(?:net\s*(?:qty|quantity|weight|wt|vol|volume)?\s*[:\.]?\s*)([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b.*?(?:\([0-9]+\s*[A-Za-z]+\s*[xX]\s*[0-9]+[A-Za-z]*\))?)', re.IGNORECASE | re.DOTALL),
-        # Priority 2: Bare numbers (fallback)
-        re.compile(r'(?i)\b([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b)', re.IGNORECASE)
+        re.compile(r'(?i)(?:net\s*(?:qty|quantity|weight|wt|vol|volume)?\s*[:\.]?\s*)([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b.*?(?:\([0-9]+\s*[A-Za-z]+\s*[xX]\s*[0-9]+[A-Za-z]*\))?)', re.IGNORECASE | re.DOTALL)
     ]
     
     _VOLUME_PATTERNS = [
@@ -441,6 +439,7 @@ class NLPService:
         2. For Expiry Date, if an exact date isn't found but text like "36 Months from MFD" exists, extract that text!
         3. Fix any OCR typos naturally (e.g. 'rel1ance' -> 'Reliance', 'M.R.P 20' -> 20).
         4. If a field is completely missing, return null for that field.
+        5. Do NOT extract Nutritional 'Serve Size' or 'Per Serving' amounts as the Net Quantity! If the official Net Quantity declaration is missing, leave it null.
         """
         
         if not images_to_process:
@@ -583,7 +582,7 @@ class NLPService:
             spatial_mrp = self._find_closest_value_by_bbox(
                 re.compile(r'(?i)mrp'), 
                 ocr_regions, 
-                validation_pattern=re.compile(r'\d'),
+                validation_pattern=re.compile(r'\d(?!\s*(?:g|gm|kg|ml|l|cm|mm)\b)', re.IGNORECASE),
                 max_dist=150.0  # Require MRP value to be reasonably close to the anchor
             )
             if spatial_mrp:
@@ -672,12 +671,7 @@ class NLPService:
                     spatial_qty["value"] = qty_match.group(1)
                     net_quantity = spatial_qty
 
-        if not net_quantity:
-            # Fallback for implied net quantity from "Serve Size" or single consumption pack markers
-            implied_qty_pattern = re.compile(r'(?i)(?:serve\s*size|serving\s*size|pack\s*<?)\s*(\d+(?:\.\d+)?\s*(?:g|gm|kg|ml|l))\b')
-            m_implied = implied_qty_pattern.search(full)
-            if m_implied:
-                net_quantity = {"value": m_implied.group(1).upper(), "bbox": None, "confidence": 0.6}
+
 
         volume = self._search_regions(ocr_regions, self._VOLUME_PATTERNS)
         

@@ -17,11 +17,35 @@ from app.services.nlp_service import nlp_service
 from app.services.compliance_service import compliance_service
 
 async def main():
-    if len(sys.argv) < 2:
-        print("Usage: python test_pipeline.py <path_to_image_1> [path_to_image_2] ...")
+    print("\n============================================================")
+    print("Welcome to Packwise Extraction Pipeline")
+    print("============================================================")
+    print("Please select the scan mode:")
+    print("  1) Single Product (Stitch all images together into ONE evaluation)")
+    print("  2) Multi-Product (Auto-crop group photo into MULTIPLE evaluations)")
+    
+    mode = input("\nEnter mode (1 or 2): ").strip()
+    
+    if mode not in ["1", "2"]:
+        print("Invalid mode selected. Exiting.")
+        sys.exit(1)
+        
+    image_paths = []
+    if mode == "1":
+        print("\n[Mode 1] Please provide the paths to the product images (Front, Back, etc.).")
+        print("You can enter multiple paths separated by commas.")
+        paths_input = input("Image paths: ").strip()
+        # Split by comma, strip whitespace and quotes
+        image_paths = [p.strip().strip('"').strip("'") for p in paths_input.split(",") if p.strip()]
+    else:
+        print("\n[Mode 2] Please provide the path to the single group photo / collage.")
+        path_input = input("Image path: ").strip()
+        image_paths = [path_input.strip('"').strip("'")]
+
+    if not image_paths:
+        print("No image paths provided. Exiting.")
         sys.exit(1)
 
-    image_paths = sys.argv[1:]
     for img_path in image_paths:
         if not os.path.exists(img_path):
             print(f"Error: File not found -> {img_path}")
@@ -31,50 +55,78 @@ async def main():
     for path in image_paths:
         print(f"  - {path}")
     print("-" * 60)
-
-    # 1. Run OCR and VLM completely in parallel!
-    print("\n[1] Running OCR (Local) and VLM (Cloud) in parallel...")
-    import asyncio
     
-    async def run_ocr():
-        return await ocr_service.extract_text_from_images(image_paths)
+    product_image_sets = []
+    
+    if mode == "1":
+        print("\n[0] Mode 1 Selected: Skipping YOLO. Merging all images into a single product evaluation...")
+        # A single product represented by multiple images (Front/Back)
+        product_image_sets.append(image_paths)
+    else:
+        print("\n[0] Mode 2 Selected: Running YOLO Object Detection to find distinct products...")
+        from app.services.object_detection_service import object_detection_service
         
-    async def run_vlm():
-        # Bypass extract_from_ocr and call Gemini directly with all images
-        res, _ = await nlp_service._extract_via_gemini(raw_ocr_text="", image_paths=image_paths)
-        return res
+        out_dir = os.path.join(os.path.dirname(__file__), "..", "..", "scratch", "crops")
+        os.makedirs(out_dir, exist_ok=True)
         
-    ocr_task = asyncio.create_task(run_ocr())
-    vlm_task = asyncio.create_task(run_vlm())
-    
-    ocr_data, vlm_data = await asyncio.gather(ocr_task, vlm_task)
-    
-    regions = ocr_data.get("regions", [])
-    print(f"[SUCCESS] OCR Found {len(regions)} text regions.")
-    
-    from app.services.clustering_service import clustering_service
-    
-    print("\n[2] Clustering Images by Product...")
-    clusters = await clustering_service.cluster_images(ocr_data)
-    print(f"[SUCCESS] Grouped {len(image_paths)} images into {len(clusters)} distinct products.")
-
-    for i, cluster in enumerate(clusters):
-        print(f"\n============================================================")
-        print(f"               PROCESSING PRODUCT {i+1} OF {len(clusters)}")
-        print(f"============================================================")
-        print(f"   - Images in this product: {len(cluster)}")
-        for img_id in cluster:
-            print(f"     * {img_id}")
+        distinct_crops = []
+        for img_path in image_paths:
+            crops = object_detection_service.detect_and_crop(img_path, output_dir=out_dir)
+            distinct_crops.extend(crops)
             
-        cluster_regions = [r for r in regions if r.get("image_id") in cluster]
-        cluster_text = "\n".join(r.get("text", "") for r in cluster_regions)
+        print(f"--> Found {len(distinct_crops)} distinct products to process!")
+        
+        # Each crop is a distinct product
+        for crop in distinct_crops:
+            product_image_sets.append([crop])
+
+    for i, prod_image_list in enumerate(product_image_sets):
+        print(f"\n============================================================")
+        print(f"             PROCESSING PRODUCT {i+1} OF {len(product_image_sets)}")
+        print(f"             Images: {prod_image_list}")
+        print(f"============================================================")
+        
+        # 1. Run OCR and VLM completely in parallel!
+        print("\n[1] Running OCR (Local) and VLM (Cloud) in parallel...")
+        import asyncio
+        
+        async def run_ocr(paths):
+            return await ocr_service.extract_text_from_images(paths)
+            
+        async def run_vlm(paths):
+            # Bypass extract_from_ocr and call Gemini directly
+            res, _ = await nlp_service._extract_via_gemini(raw_ocr_text="", image_paths=paths)
+            return res
+            
+        ocr_task = asyncio.create_task(run_ocr(prod_image_list))
+        vlm_task = asyncio.create_task(run_vlm(prod_image_list))
+        
+        try:
+            # Guarantee < 30s pipeline by putting a strict 25s timeout on the Cloud VLM
+            vlm_data = await asyncio.wait_for(vlm_task, timeout=25.0)
+        except asyncio.TimeoutError:
+            print("\n[WARNING] Gemini VLM exceeded 25 seconds! Falling back to 100% Local OCR + Regex engine.")
+            vlm_data = None
+            
+        ocr_data = await ocr_task
+    
+        regions = ocr_data.get("regions", [])
+        print(f"[SUCCESS] OCR Found {len(regions)} text regions.")
+        
+        if len(regions) == 0:
+            print("   --> [SKIPPED] 0 text regions found. This is likely a background object (shelf/wall), not a product.")
+            if not vlm_task.done():
+                vlm_task.cancel()
+            continue
+            
+        cluster_text = ocr_data.get("full_text", "")
         
         print("\n[3] Running NLP & Spatial Extraction...")
         
         # Run the local Regex engine on the OCR text
         regex_data = await nlp_service._extract_via_regex(
             raw_ocr_text=cluster_text,
-            ocr_regions=cluster_regions
+            ocr_regions=regions
         )
         
         # Reconcile the VLM data with the Regex data

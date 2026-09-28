@@ -46,7 +46,7 @@ def _get_reader():
             _paddleocr_reader = PaddleOCR(
                 use_textline_orientation=True, 
                 use_doc_orientation_classify=False, 
-                det_limit_side_len=1920, 
+                det_limit_side_len=960, 
                 det_limit_type='max',
                 lang='en', 
                 ocr_version='PP-OCRv3',
