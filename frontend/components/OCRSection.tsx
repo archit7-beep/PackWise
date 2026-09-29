@@ -45,7 +45,7 @@ KEEP AWAY FROM Direct SuklIght: STORE COOLAND DRY PLACE. ONCE OPENED STORE NR TI
               viewport={{ once: true }}
               transition={{ duration: 0.6, ease: EASE }}
             >
-              EasyOCR Engine · NLP Extraction
+              Dual OCR Pipeline · NLP Extraction
             </motion.span>
             <motion.h2
               initial={{ opacity: 0, y: 28 }}
@@ -63,7 +63,7 @@ KEEP AWAY FROM Direct SuklIght: STORE COOLAND DRY PLACE. ONCE OPENED STORE NR TI
               transition={{ delay: 0.2, duration: 0.7, ease: EASE }}
               style={{ color: "rgba(244,244,246,0.7)", fontSize: "clamp(16px, 1.2vw, 20px)", margin: "26px 0 0", maxWidth: 480 }}
             >
-              EasyOCR reads the image. Google GenAI extracts every field with
+              PaddleOCR + Tesseract reads the image. Google GenAI extracts every field with
               confidence scoring.
             </motion.p>
             <motion.div
@@ -98,7 +98,7 @@ KEEP AWAY FROM Direct SuklIght: STORE COOLAND DRY PLACE. ONCE OPENED STORE NR TI
                 {["#FF5F57", "#FEBC2E", "#28C840"].map((c) => (
                   <div key={c} style={{ width: 10, height: 10, borderRadius: "50%", background: c }} />
                 ))}
-                <span style={{ marginLeft: 8, fontSize: 11, color: "rgba(255,255,255,0.4)", fontFamily: "monospace" }}>nlp_engine.py — EasyOCR</span>
+                <span style={{ marginLeft: 8, fontSize: 11, color: "rgba(255,255,255,0.4)", fontFamily: "monospace" }}>nlp_engine.py — PaddleOCR + Tesseract</span>
               </div>
               <div style={{ padding: 20 }}>
                 <p style={{ margin: "0 0 12px", fontSize: 10, fontWeight: 700, color: "rgba(255,255,255,0.4)", letterSpacing: "0.1em", textTransform: "uppercase" }}>RAW OCR TEXT</p>

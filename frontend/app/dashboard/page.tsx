@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import ComplianceSection from "@/components/ComplianceSection";
-import NutritionSection from "@/components/NutritionSection";
+// import NutritionSection from "@/components/NutritionSection";
 import SustainabilitySection from "@/components/SustainabilitySection";
 import DisposalSection from "@/components/DisposalSection";
 import Footer from "@/components/Footer";
@@ -373,24 +373,28 @@ const DUMMY_INSPECTION = {
   }
 } as any; // Type assertion since it's mock data
 
-function DashboardContent() {
-  const searchParams = useSearchParams();
-  const id = searchParams.get("id");
+
+
+function DetailView({ id }: { id: string }) {
+
   const [inspection, setInspection] = useState<InspectionResponse | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
 
-    if (!id) {
+    if (id && id.startsWith("dummy-")) {
       setInspection(DUMMY_INSPECTION);
       return;
     }
 
     let timeoutId: NodeJS.Timeout;
+    let retryCount = 0;
 
     const poll = async () => {
       try {
         const data = await api.getInspection(id);
+        if (isMounted) setFetchError(null);
         
         if (data.status === "COMPLETED") {
            // Fetch OCR + Compliance in PARALLEL to reduce latency
@@ -407,9 +411,18 @@ function DashboardContent() {
         if (isMounted && (data.status === "CREATED" || data.status === "PROCESSING")) {
           timeoutId = setTimeout(poll, 1000);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Failed to fetch inspection", err);
-        if (isMounted) timeoutId = setTimeout(poll, 1000); // retry
+        retryCount++;
+        if (retryCount >= 3) {
+          if (isMounted) {
+            setFetchError(
+              err?.message || "Inspection record not found or backend service is currently unreachable."
+            );
+          }
+        } else {
+          if (isMounted) timeoutId = setTimeout(poll, 1500); // retry
+        }
       }
     };
 
@@ -420,6 +433,38 @@ function DashboardContent() {
       clearTimeout(timeoutId);
     };
   }, [id]);
+
+  // If fetching failed completely
+  if (fetchError && !inspection) {
+    return (
+      <>
+        <div className="grain" aria-hidden="true" />
+        <Navbar />
+        <main style={{ paddingTop: 120, minHeight: "80vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "120px 24px 60px" }}>
+          <div style={{ textAlign: "center", maxWidth: 480, background: "var(--card)", padding: "40px 32px", borderRadius: "28px", border: "1px solid var(--line)", boxShadow: "var(--shadow)" }}>
+            <div style={{ width: 56, height: 56, borderRadius: "50%", background: "rgba(255, 37, 0, 0.1)", color: "var(--orange)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 20px", fontSize: 24 }}>
+              ⚠️
+            </div>
+            <h2 style={{ color: "var(--ink)", fontFamily: "var(--display)", fontSize: 24, fontWeight: 800, marginBottom: 12 }}>
+              Inspection Not Available
+            </h2>
+            <p style={{ color: "var(--muted)", fontSize: 14, lineHeight: 1.6, marginBottom: 28 }}>
+              {fetchError}
+            </p>
+            <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+              <a href="/#top" className="btn btn--solid btn--sm">
+                Scan New Image
+              </a>
+              <a href="/dashboard" className="btn btn--ghost btn--sm">
+                View All Scans
+              </a>
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </>
+    );
+  }
 
   // If we have no data yet (or API is fetching)
   if (!inspection) {
@@ -438,8 +483,9 @@ function DashboardContent() {
     );
   }
 
-  // FAILED state
-  if (inspection.status === "FAILED") {
+  // FAILED state with NO DATA
+  const hasExtractedData = !!(inspection.product_data?.metrology || inspection.product_data?.packaging);
+  if (inspection.status === "FAILED" && !hasExtractedData) {
     return (
       <>
         <div className="grain" aria-hidden="true" />
@@ -475,22 +521,71 @@ function DashboardContent() {
     );
   }
 
-  // COMPLETED state
+  // Helper to extract value from new object schema
+  const getValue = (field: any): string => {
+    if (field === null || field === undefined) return "Unavailable";
+    if (typeof field === "object") {
+      if (field.value === null || field.value === undefined) return "Unavailable";
+      return String(field.value);
+    }
+    return String(field);
+  };
+
   const product = inspection.product_data?.metrology;
-  const productName = product?.brand_name || product?.generic_name_of_commodity || "Unknown Product";
-  const brand = product?.brand_name || "Unknown Brand";
-  const rawMrp = product?.mrp;
-  const mrp = rawMrp ? (String(rawMrp).includes('₹') || String(rawMrp).toLowerCase().includes('rs') || String(rawMrp).toLowerCase().includes('mrp') ? rawMrp : `₹${rawMrp}`) : "Unavailable";
-  const netQty = product?.net_quantity || "Unavailable";
-  const mfd = product?.mfg_date || product?.packing_date || product?.import_date || "Unavailable";
-  const bestBefore = product?.best_before || product?.expiry_date || "Unavailable";
-  const fssai = inspection.product_data?.packaging?.fssai_license_number || "Unavailable";
+  
+  const brandValue = getValue(product?.brand_name);
+  const genericValue = getValue(product?.generic_name_of_commodity);
+  
+  let productName = "Unknown Product";
+  if (brandValue !== "Unavailable" && genericValue !== "Unavailable") {
+    productName = `${brandValue} ${genericValue}`;
+  } else if (genericValue !== "Unavailable") {
+    productName = genericValue;
+  } else if (brandValue !== "Unavailable") {
+    productName = brandValue;
+  }
+
+  const brand = brandValue !== "Unavailable" ? brandValue : "Unknown Brand";
+  
+  const rawMrp = getValue(product?.mrp);
+  const mrp = rawMrp !== "Unavailable" ? (rawMrp.includes('₹') || rawMrp.toLowerCase().includes('rs') || rawMrp.toLowerCase().includes('mrp') ? rawMrp : `₹${rawMrp}`) : "Unavailable";
+  
+  const netQty = getValue(product?.net_quantity);
+  
+  const mfd = [getValue(product?.mfg_date), getValue(product?.packing_date), getValue(product?.import_date)].find(v => v !== "Unavailable") || "Unavailable";
+  const bestBefore = [getValue(product?.best_before), getValue(product?.expiry_date)].find(v => v !== "Unavailable") || "Unavailable";
+  
+  const fssai = getValue(inspection.product_data?.packaging?.fssai_license_number);
+  const manufacturer = getValue(inspection.product_data?.packaging?.manufacturer_name_address) !== "Unavailable" ? getValue(inspection.product_data?.packaging?.manufacturer_name_address) : getValue(product?.manufacturer_details);
+  
+  const dynamicFields: { label: string, value: string }[] = [];
+  const addField = (label: string, value: string) => {
+    if (value !== "Unavailable" && value !== "") dynamicFields.push({ label, value });
+  };
+
+  addField("MRP", mrp);
+  addField("Net Qty", netQty);
+  addField("Mfd", mfd);
+  addField("Best Before", bestBefore);
+  addField("Batch/Lot", getValue((product as any)?.batch) !== "Unavailable" ? getValue((product as any)?.batch) : getValue((product as any)?.lot));
+  addField("FSSAI", fssai);
+  addField("Origin", getValue(product?.country_of_origin));
+  addField("Manufacturer", manufacturer);
+  addField("Packer/Importer", getValue(product?.packer_details) !== "Unavailable" ? getValue(product?.packer_details) : getValue(product?.importer_details));
+  addField("Consumer Care", getValue(product?.consumer_care_contact));
+  addField("Phone", getValue((product as any)?.phone));
+  addField("Email", getValue((product as any)?.email));
+  
+  // If nothing was found, at least show some placeholders so it's not completely empty
+  if (dynamicFields.length === 0) {
+    dynamicFields.push({ label: "Data", value: "No fields extracted" });
+  }
   const complianceScore = inspection.compliance_result?.score ?? 0;
   const nlpScore = inspection.product_data?.confidence_score ? Math.round(inspection.product_data.confidence_score * 100) : 0;
   const score = Math.round((complianceScore + nlpScore) / 2);
 
   const isOcrEmpty = !inspection.ocr_result?.full_text || inspection.ocr_result.full_text.trim().length === 0;
-  const isInvalidImage = isOcrEmpty || (productName === "Unknown Product" && mrp === "Unavailable" && netQty === "Unavailable" && fssai === "Unavailable");
+  const isInvalidImage = productName === "Unknown Product" && mrp === "Unavailable" && netQty === "Unavailable" && fssai === "Unavailable" && isOcrEmpty;
 
   if (isInvalidImage) {
     return (
@@ -552,48 +647,70 @@ function DashboardContent() {
             marginInline: "auto",
           }}
         >
-          
-          {/* UNDER CONSTRUCTION DUMMY BANNER */}
-          {!id && (
-            <motion.div 
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              style={{
-                background: "linear-gradient(135deg, rgba(255,107,0,0.1), rgba(255,107,0,0.02))",
-                border: "1px dashed var(--orange)",
-                borderRadius: "var(--r-md)",
-                padding: "24px",
-                marginBottom: "32px",
-                textAlign: "center",
-                boxShadow: "0 8px 32px rgba(255, 107, 0, 0.05)",
-                backdropFilter: "blur(10px)",
-              }}
-            >
+          {id === "dummy-123" && (
+            <div style={{
+              background: "rgba(255, 68, 0, 0.08)",
+              border: "1px dashed rgba(255, 68, 0, 0.4)",
+              borderRadius: "var(--r)",
+              padding: "24px",
+              textAlign: "center",
+              marginBottom: 40,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12
+            }}>
               <h2 style={{ 
+                margin: 0, 
+                color: "#ff4400", 
                 fontFamily: "var(--display)", 
-                color: "var(--orange)", 
-                fontSize: "clamp(18px, 3vw, 24px)",
-                fontWeight: 900,
-                letterSpacing: "0.05em",
-                margin: "0 0 8px",
-                textTransform: "uppercase"
+                fontWeight: 900, 
+                fontSize: "clamp(18px, 2vw, 24px)",
+                letterSpacing: "0.02em"
               }}>
                 🚧 DUMMY EXAMPLE DATA — UNDER CONSTRUCTION 🚧
               </h2>
-              <p style={{ margin: 0, color: "var(--ink)", fontWeight: 500, fontSize: "clamp(13px, 1.5vw, 15px)" }}>
+              <p style={{ margin: 0, color: "var(--ink)", fontWeight: 500, fontSize: 14 }}>
                 This is a fully-populated placeholder dashboard to showcase our capabilities for an ideal scan. You reached here because no Scan ID was provided in the URL.
               </p>
-            </motion.div>
+            </div>
           )}
-
+          
+          {inspection.status === "FAILED" && hasExtractedData && (
+            <div style={{
+              background: "rgba(239, 68, 68, 0.08)",
+              border: "1px dashed rgba(239, 68, 68, 0.4)",
+              borderRadius: "var(--r)",
+              padding: "24px",
+              textAlign: "center",
+              marginBottom: 40,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12
+            }}>
+              <h2 style={{ 
+                margin: 0, 
+                color: "#ef4444", 
+                fontFamily: "var(--display)", 
+                fontWeight: 900, 
+                fontSize: "clamp(18px, 2vw, 24px)",
+                letterSpacing: "0.02em"
+              }}>
+                ⚠️ COMPLIANCE ENGINE ERROR
+              </h2>
+              <p style={{ margin: 0, color: "var(--ink)", fontWeight: 500, fontSize: 14 }}>
+                We successfully extracted product data, but the backend compliance engine encountered an error. The extracted labels are shown below.
+              </p>
+            </div>
+          )}
+          
           <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24, fontSize: 13, fontFamily: "var(--mono)" }}>
             <a
-              href="/"
+              href="/my-scans"
               style={{ color: "var(--muted)", transition: "color 0.2s" }}
               onMouseEnter={(e) => (e.currentTarget.style.color = "var(--ink)")}
               onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}
             >
-              Home
+              History
             </a>
             <span style={{ opacity: 0.4 }}>›</span>
             <span style={{ color: "var(--ink)", fontWeight: 600 }}>Dashboard</span>
@@ -643,14 +760,7 @@ function DashboardContent() {
                 {productName}
               </h1>
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                {[
-                  { label: "MRP", value: mrp },
-                  { label: "Net Qty", value: netQty },
-                  { label: "Mfd", value: mfd },
-                  { label: "Best Before", value: bestBefore },
-                  { label: "FSSAI", value: fssai },
-                  { label: "Manufacturer", value: inspection.product_data?.packaging?.manufacturer_name_address || "Unavailable" },
-                ].map(({ label, value }) => (
+                {dynamicFields.map(({ label, value }) => (
                   <ExpandableField key={label} label={label} value={value} />
                 ))}
               </div>
@@ -694,7 +804,7 @@ function DashboardContent() {
             {[
               { icon: "⚖️", label: "Compliance", value: inspection.compliance_result ? `${Array.isArray(inspection.compliance_result.passed_rules) ? inspection.compliance_result.passed_rules.length : 0} PASS` : "Unavailable", color: inspection.compliance_result?.status === "non_compliant" ? "#ef4444" : "#16a34a" },
               { icon: "🧪", label: "OCR Engine", value: inspection.ocr_result ? "Processed" : "Pending", color: "var(--peri-ink)" },
-              { icon: "🥗", label: "Nutrition", value: inspection.product_data?.nutrition ? "Parsed" : "Coming Soon", color: inspection.product_data?.nutrition ? "var(--peri-ink)" : "var(--muted)" },
+              // { icon: "🥗", label: "Nutrition", value: inspection.product_data?.nutrition ? "Parsed" : "Coming Soon", color: inspection.product_data?.nutrition ? "var(--peri-ink)" : "var(--muted)" },
               { icon: "♻️", label: "Sustainability", value: inspection.product_data?.sustainability ? `${inspection.product_data.sustainability.eco_score}/100` : "Coming Soon", color: inspection.product_data?.sustainability ? "#16a34a" : "var(--muted)" },
             ].map((stat) => (
               <div
@@ -714,7 +824,7 @@ function DashboardContent() {
         <div style={{ padding: "0 var(--pad)" }}>
           <ComplianceSection complianceResult={inspection.compliance_result} />
         </div>
-        <NutritionSection data={inspection.product_data?.nutrition} />
+        {/* <NutritionSection data={inspection.product_data?.nutrition} /> */}
         <SustainabilitySection data={inspection.product_data?.sustainability} />
         <DisposalSection data={inspection.product_data?.sustainability} />
       </main>
@@ -722,6 +832,50 @@ function DashboardContent() {
       <Footer />
     </>
   );
+}
+
+function DashboardContent() {
+  const searchParams = useSearchParams();
+  const urlId = searchParams.get("id");
+  const [resolvedId, setResolvedId] = useState<string | null>(urlId);
+
+  useEffect(() => {
+    if (urlId) {
+      setResolvedId(urlId);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("latestInspectionId", urlId);
+      }
+      return;
+    }
+
+    // If no ID in URL, check localStorage first
+    const savedId = typeof window !== "undefined" ? localStorage.getItem("latestInspectionId") : null;
+    if (savedId) {
+      setResolvedId(savedId);
+      return;
+    }
+
+    // Otherwise, fetch the most recent inspection from the backend
+    api.getInspections()
+      .then((list) => {
+        if (list && list.length > 0) {
+          setResolvedId(list[0].id);
+        } else {
+          setResolvedId("dummy-123");
+        }
+      })
+      .catch(() => setResolvedId("dummy-123"));
+  }, [urlId]);
+
+  if (!resolvedId) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}>
+        <div className="spinner"></div>
+      </div>
+    );
+  }
+
+  return <DetailView id={resolvedId} />;
 }
 
 export default function DashboardPage() {

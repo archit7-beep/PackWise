@@ -657,6 +657,7 @@ class Violation:
             "rule_id": self.rule_id,
             "rule_ref": self.rule_ref,
             "title": self.title,
+            "rule_name": self.title,
             "severity": self.severity,
             "status": self.status,
             "message": self.explanation,

@@ -3,11 +3,11 @@ import { motion } from "framer-motion";
 import { EASE } from "@/lib/motion";
 
 const pipeline = [
-  { icon: "📷", step: "01", label: "Upload Image", desc: "Take or upload a photo of any packaged product" },
-  { icon: "🔍", step: "02", label: "EasyOCR Extraction", desc: "EasyOCR reads every label, text region, and barcode" },
-  { icon: "🧠", step: "03", label: "NLP Intelligence", desc: "Google GenAI extracts structured fields with confidence scores" },
-  { icon: "⚖️", step: "04", label: "Compliance Check", desc: "Deterministic rules evaluate Legal Metrology & FSSAI requirements" },
-  { icon: "📊", step: "05", label: "Intelligence Report", desc: "Nutrition, sustainability, and disposal guidance delivered instantly" },
+  { icon: "📷", step: "01", label: "Ingestion", desc: "Upload multi-angle packaging photos via mobile or dashboard" },
+  { icon: "🔍", step: "02", label: "Spatial OCR", desc: "Dual-pipeline (PaddleOCR + Tesseract) localizes text and stickers" },
+  { icon: "🧠", step: "03", label: "NLP Structuring", desc: "Google GenAI processes the raw text into structured JSON" },
+  { icon: "⚖️", step: "04", label: "Legal Metrology", desc: "Deterministic rules evaluate against PCR 2011 and LMPC 18(2)" },
+  { icon: "📊", step: "05", label: "Audit Report", desc: "Cryptographically signed compliance intelligence delivered instantly" },
 ];
 
 export default function Overview() {
@@ -106,8 +106,8 @@ export default function Overview() {
             style={{ fontSize: "clamp(17px, 1.4vw, 22px)", margin: "0 0 28px", color: "var(--ink)" }}
           >
             Open PackWise and the analysis is already done. Which fields were extracted,
-            what the compliance status is, and whether your product meets FSSAI labelling
-            requirements — no manual inspection required.
+            what the compliance status is, and whether your commodity meets Legal Metrology
+            requirements — powered by our new high-speed dual OCR pipeline.
           </motion.p>
           <motion.ul
             className="ticks"
@@ -116,10 +116,10 @@ export default function Overview() {
             viewport={{ once: true, margin: "-60px" }}
             transition={{ delay: 0.15, duration: 0.6, ease: EASE }}
           >
+            <li>Dual-pipeline (PaddleOCR + Tesseract) processing</li>
+            <li>Strict Legal Metrology (LMPC) Rule 18(2) checks</li>
             <li>Live OCR with bounding-box confidence scores</li>
-            <li>Structured JSON extraction via Google GenAI</li>
-            <li>Legal Metrology field detection and validation</li>
-            <li>FSSAI license and labelling compliance report</li>
+            <li>Exportable compliance intelligence report</li>
           </motion.ul>
         </div>
       </div>

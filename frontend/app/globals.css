@@ -1,5 +1,23 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Inter+Tight:wght@500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Inter+Tight:wght@500;600;700;800;900&family=Yatra+One&family=Rozha+One&family=Gotu&family=Karma:wght@500;600;700&display=swap');
 @import "tailwindcss";
+
+.font-niyamak {
+  font-family: 'Rozha One', 'Karma', 'Gotu', serif;
+  font-style: normal !important;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: inherit;
+}
+
+.niyamak-title {
+  font-family: 'Rozha One', 'Karma', 'Gotu', serif;
+  font-style: normal !important;
+  font-weight: 600;
+  display: inline-block;
+  color: inherit;
+  letter-spacing: 0.02em;
+  line-height: 0.95;
+}
 
 /* =========================================================
    PackWise — Design System (Subscrr.app exact clone)

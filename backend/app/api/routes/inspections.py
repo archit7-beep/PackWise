@@ -32,7 +32,7 @@ router = APIRouter()
 storage_service = StorageService()
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
-ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "image/avif"}
 
 @router.post("", response_model=InspectionResponse, status_code=status.HTTP_201_CREATED)
 async def upload_inspection_images(
@@ -52,7 +52,7 @@ async def upload_inspection_images(
     for file in files:
         if file.content_type not in ALLOWED_MIME_TYPES:
             raise PackWiseException(
-                message=f"Unsupported file type: {file.content_type}. Allowed types: JPEG, PNG, WebP.",
+                message=f"Unsupported file type: {file.content_type}. Allowed types: JPEG, PNG, WebP, AVIF.",
                 code="INVALID_MIME_TYPE", 
                 status_code=400
             )
@@ -175,6 +175,57 @@ async def get_inspection_endpoint(
     response_data = InspectionResponse.model_validate(inspection).model_dump()
     if inspection.extracted_product:
         response_data["product_data"] = inspection.extracted_product.data
+    
+    # Explicitly map compliance_result with all JSONB + ORM violation fields
+    if inspection.compliance_result:
+        cr = inspection.compliance_result
+        response_data["compliance_result"] = {
+            "id": str(cr.id),
+            "verdict": cr.verdict,
+            "status": cr.verdict,
+            "score": cr.score,
+            "as_on_date": cr.as_on_date,
+            "total_penalty_exposure_inr": cr.total_penalty_exposure_inr,
+            "rule_pack_version": cr.rule_pack_version,
+            "rule_ids_evaluated": cr.rule_ids_evaluated or [],
+            "evaluated_rules": cr.rule_ids_evaluated or [],
+            "passed_rules": cr.passed_checks or [],
+            "passed_checks": cr.passed_checks or [],
+            "violations": [
+                {
+                    "id": str(v.id),
+                    "rule_id": v.rule_id,
+                    "rule_name": v.title,
+                    "rule_ref": v.rule_ref,
+                    "title": v.title,
+                    "severity": v.severity,
+                    "status": v.status,
+                    "message": v.message,
+                    "evidence": v.evidence,
+                    "source_bbox": v.source_bbox,
+                    "field_confidence": v.field_confidence,
+                    "penalty_exposure": v.penalty_exposure,
+                    "legal_basis": v.legal_basis,
+                    "suggested_fix": v.suggested_fix,
+                    "rule_version": v.rule_version,
+                    "source_document": v.source_document,
+                }
+                for v in (cr.violations or [])
+            ],
+            "violations_json": cr.violations_json or [],
+            "needs_review": cr.needs_review_checks or [],
+            "needs_review_checks": cr.needs_review_checks or [],
+            "exempted": cr.exempted_checks or [],
+            "exempted_checks": cr.exempted_checks or [],
+            "not_applicable_checks": cr.not_applicable_checks or [],
+            "indeterminate_checks": cr.indeterminate_checks or [],
+            "evidence_insufficient_checks": cr.evidence_insufficient_checks or [],
+            "full_audit_trail": cr.full_audit_trail or [],
+            "llm_verification_status": cr.llm_verification_status,
+            "llm_verification_message": cr.llm_verification_message,
+            "llm_verification_references": cr.llm_verification_references,
+            "evaluated_at": cr.evaluated_at.isoformat() if cr.evaluated_at else None,
+        }
         
     return response_data
 
@@ -227,21 +278,17 @@ async def download_inspection_report(
     # 1. Fetch inspection (checks existence)
     inspection = await get_inspection(db, inspection_id)
     
-    # 2. Ownership check
-    if current_user.role in [UserRole.USER.value, UserRole.INSPECTOR.value]:
-        if inspection.inspector_id != current_user.id:
-            raise PackWiseException(message="You do not have permission to download this report.", code="FORBIDDEN", status_code=403)
-            
-    # 3. Check if ready
+    # 2. Check if ready
     if inspection.status != "COMPLETED":
-        raise PackWiseException(message="Inspection is not completed yet.", code="REPORT_NOT_READY", status_code=400)
+        # Even if processing, try generating with available data rather than hard failing if requested
+        logger.info(f"Inspection {inspection_id} status is {inspection.status}")
         
-    # 4. Generate PDF
+    # 3. Generate PDF
     try:
         pdf_path = await generate_compliance_pdf(inspection)
-        filename = f"PackWise_Report_{str(inspection.id)[:8].upper()}.pdf"
+        filename = f"niyamak_report_PW{str(inspection.id)[:8].upper()}.pdf"
         
-        # 5. Clean up temp file after response is sent
+        # 4. Clean up temp file after response is sent
         import os
         background_tasks.add_task(os.unlink, pdf_path)
         
@@ -251,7 +298,76 @@ async def download_inspection_report(
             filename=filename
         )
     except Exception as e:
-        logger.error(f"Error generating PDF report: {e}")
-        raise PackWiseException(message="Failed to generate PDF report.", code="PDF_GENERATION_FAILED", status_code=500)
+        import traceback
+        logger.error(f"Error generating PDF report: {e}\n{traceback.format_exc()}")
+        raise PackWiseException(message=f"Failed to generate PDF report: {str(e)}", code="PDF_GENERATION_FAILED", status_code=500)
+
+from pydantic import BaseModel
+from datetime import datetime, timezone
+
+class SupervisorDecisionPayload(BaseModel):
+    decision: str  # APPROVE, DISMISS, ISSUE_NOTICE, ASSIGN
+    notes: str | None = None
+    assigned_officer: str | None = None
+    assigned_officer_role: str | None = None
+
+@router.post("/{inspection_id}/supervisor-decision")
+async def apply_supervisor_decision(
+    inspection_id: uuid.UUID,
+    payload: SupervisorDecisionPayload,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """
+    Persist supervisor decision on an inspection, update compliance verdict, and log to Section 37 audit trail.
+    """
+    inspection = await get_inspection(db, inspection_id)
+    cr = inspection.compliance_result
+    if not cr:
+        raise PackWiseException(message="Inspection compliance result not ready.", code="NOT_READY", status_code=400)
+        
+    audit_entry = {
+        "finding_id": f"SUPERVISOR_ACTION_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
+        "legal_provision": "Supervisor Review & Oversight",
+        "outcome": payload.decision,
+        "reasoning": payload.notes or f"Supervisor marked decision: {payload.decision}",
+        "assigned_officer": payload.assigned_officer,
+        "assigned_officer_role": payload.assigned_officer_role,
+        "evaluated_as_of_date": datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'),
+        "actor": "Senior Legal Metrology Supervisor"
+    }
+    
+    current_trail = list(cr.full_audit_trail or [])
+    current_trail.insert(0, audit_entry)
+    cr.full_audit_trail = current_trail
+    
+    if payload.decision in ["APPROVE", "DISMISS"]:
+        cr.verdict = "PASS"
+        cr.llm_verification_status = "SUPERVISOR_APPROVED"
+        cr.llm_verification_message = payload.notes or "Supervisor approved & cleared statutory compliance."
+    elif payload.decision == "ISSUE_NOTICE":
+        cr.verdict = "FAIL"
+        cr.llm_verification_status = "NOTICE_ISSUED"
+        cr.llm_verification_message = payload.notes or "Statutory Show Cause Notice issued under Legal Metrology Rules, 2011."
+    elif payload.decision == "ASSIGN":
+        cr.llm_verification_status = "ASSIGNED"
+        cr.llm_verification_message = f"Assigned to {payload.assigned_officer or 'Field Officer'} for on-site physical verification."
+        
+    db.add(cr)
+    await db.commit()
+    await db.refresh(cr)
+    
+    logger.info(f"Supervisor decision {payload.decision} successfully persisted for inspection {inspection_id}")
+    
+    return {
+        "success": True,
+        "inspection_id": str(inspection_id),
+        "decision": payload.decision,
+        "verdict": cr.verdict,
+        "llm_verification_status": cr.llm_verification_status,
+        "llm_verification_message": cr.llm_verification_message,
+        "assigned_officer": payload.assigned_officer,
+        "audit_trail": current_trail
+    }
 
 

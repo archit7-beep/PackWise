@@ -6,6 +6,7 @@ Responsibility:
   run PaddleOCR with multi-orientation detection, and return the aggregated text + regions.
 """
 
+import asyncio
 import time
 import os
 import re
@@ -198,38 +199,8 @@ class OCRService:
             regions = _parse_paddleocr_output(raw_results, min_confidence, image_path, "base", scale, W, H)
             logger.info(f"[TIMING] parsing output took {time.time() - start_parse:.2f} seconds. Found {len(regions)} regions.")
 
-            # --- DEFENSIVE DUAL-ENGINE TESSERACT FALLBACK ---
-            try:
-                import pytesseract
-                import shutil
-                if not shutil.which("tesseract"):
-                    tess_win_path = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-                    if os.path.exists(tess_win_path):
-                        pytesseract.pytesseract.tesseract_cmd = tess_win_path
+            # Use pure high-fidelity PaddleOCR output (Tesseract per-crop fallback disabled for speed and accuracy)
 
-                # Ensure Tesseract executable is actually installed on the system
-                pytesseract.get_tesseract_version() 
-                
-                logger.info("Tesseract is installed. Running dual-engine fallback on low-confidence regions.")
-                for region in regions:
-                    if region.get("confidence", 1.0) < 0.85:
-                        x1, y1, x2, y2 = region["bbox"]
-                        h, w = img_bgr.shape[:2]
-                        pad = 5
-                        crop_x1, crop_y1 = int(max(0, x1 - pad)), int(max(0, y1 - pad))
-                        crop_x2, crop_y2 = int(min(w, x2 + pad)), int(min(h, y2 + pad))
-                        
-                        crop_img = img_bgr[crop_y1:crop_y2, crop_x1:crop_x2]
-                        if crop_img.size > 0:
-                            # Run Tesseract specifically treating crop as a single text line (PSM 7)
-                            tess_text = pytesseract.image_to_string(crop_img, config='--psm 7').strip()
-                            if tess_text and len(tess_text) > 1:
-                                logger.info(f"Dual-Engine Fallback: Replaced PaddleOCR '{region['text']}' with Tesseract '{tess_text}'")
-                                region["text"] = tess_text
-                                region["confidence"] = min(0.95, region["confidence"] + 0.15)
-                                region["ocr_engine"] = "PaddleOCR + Tesseract"
-            except Exception as e:
-                logger.info(f"Dual-Engine fallback bypassed (Tesseract not installed or unavailable): {e}")
 
         except PackWiseException:
             raise
@@ -437,9 +408,12 @@ class OCRService:
 
         all_regions: list[dict[str, Any]] = []
 
-        for path in image_paths:
-            logger.info(f"Running OCR on image: {path}")
-            image_regions = await run_in_threadpool(self._run_ocr_on_image, path)
+        async def _process_path(p: str):
+            logger.info(f"Running OCR on image: {p}")
+            return await run_in_threadpool(self._run_ocr_on_image, p)
+
+        results = await asyncio.gather(*[_process_path(path) for path in image_paths])
+        for image_regions in results:
             all_regions.extend(image_regions)
 
         full_text = "\n".join(r["text"] for r in all_regions)

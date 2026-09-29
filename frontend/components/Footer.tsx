@@ -269,18 +269,20 @@ export default function Footer() {
             {/* Brand column */}
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-                <span
+                <img
+                  src="/pw-logo.png"
+                  alt="PackWise Logo"
                   style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    background: "var(--orange)",
-                    display: "grid", placeItems: "center",
-                    fontSize: 13, fontWeight: 900, color: "#fff",
+                    width: 36,
+                    height: 36,
+                    borderRadius: 10,
+                    objectFit: "contain",
                   }}
-                >PW</span>
+                />
                 <span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 18, letterSpacing: "-0.02em" }}>PackWise</span>
               </div>
               <p style={{ fontSize: 14, lineHeight: 1.65, color: "rgba(244,242,236,0.4)", margin: "0 0 24px", maxWidth: 260 }}>
-                AI-powered packaging compliance for Indian FMCG products. Built on Legal Metrology &amp; FSSAI rules.
+                AI-powered packaging compliance for General Commodities. Built purely on Legal Metrology Rules, 2011.
               </p>
               <a
                 href="https://github.com/archit7-beep/PackWise"
@@ -333,8 +335,8 @@ export default function Footer() {
               <nav style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {[
                   { label: "LMPC Rules, 2011", href: "https://consumeraffairs.nic.in/sites/default/files/file-uploads/latestnews/Legal_Metrology_Packaged_Commodities_Rules_2011.pdf", ext: true },
-                  { label: "FSSAI Act, 2006", href: "https://www.fssai.gov.in/cms/food-safety-and-standards-act-2006.php", ext: true },
-                  { label: "FOSCOS Portal", href: "https://foscos.fssai.gov.in/", ext: true },
+                  { label: "Legal Metrology Act, 2009", href: "https://consumeraffairs.gov.in/sites/default/files/uploads/legal-metrology-acts-rules/8.pdf", ext: true },
+                  { label: "Dept of Consumer Affairs", href: "https://consumeraffairs.gov.in/", ext: true },
                   { label: "GitHub Repository", href: "https://github.com/archit7-beep/PackWise", ext: true },
                 ].map((l) => (
                   <a

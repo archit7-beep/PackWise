@@ -6,7 +6,7 @@ const PILLARS = [
   {
     num: "01",
     title: "Deterministic Rule Engine",
-    body: "Every compliance verdict traces back to a specific clause. We evaluate against the Legal Metrology (Packaged Commodities) Rules, 2011 and the FSSAI Act, 2006 — not probabilistic guesses.",
+    body: "Every compliance verdict traces back to a specific clause. We evaluate against the Legal Metrology (Packaged Commodities) Rules, 2011 and the Legal Metrology Act, 2009 — not probabilistic guesses.",
     accent: "var(--orange)",
     accentBg: "rgba(255, 37, 0, 0.06)",
     link: {
@@ -18,12 +18,12 @@ const PILLARS = [
   {
     num: "02",
     title: "Confidence-Scored Extraction",
-    body: "Each field extracted from your label — MRP, net quantity, FSSAI license — carries a machine confidence score. Low-confidence fields are automatically flagged for human review instead of being silently accepted.",
+    body: "Each field extracted from your label — MRP, net quantity, country of origin — carries a machine confidence score. Low-confidence fields are automatically flagged for human review instead of being silently accepted.",
     accent: "var(--peri-ink)",
     accentBg: "rgba(76, 99, 199, 0.06)",
     link: {
-      label: "FSSAI Licensing & Registration →",
-      href: "https://foscos.fssai.gov.in/",
+      label: "LMPC Rules 2011 & Amendments →",
+      href: "https://consumeraffairs.gov.in/acts-and-rules/legal-metrology",
     },
     tags: ["Per-field scoring", "Auto-flagging", "Human-in-the-loop"],
   },
@@ -34,8 +34,8 @@ const PILLARS = [
     accent: "#16a34a",
     accentBg: "rgba(22, 163, 74, 0.06)",
     link: {
-      label: "FSSAI Act, 2006 — Full Text →",
-      href: "https://www.fssai.gov.in/cms/food-safety-and-standards-act-2006.php",
+      label: "Legal Metrology Act, 2009 — Full Text →",
+      href: "https://consumeraffairs.gov.in/sites/default/files/uploads/legal-metrology-acts-rules/8.pdf",
     },
     tags: ["No image storage", "JSON-only audit trail", "GDPR-friendly"],
   },

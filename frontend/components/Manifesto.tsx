@@ -14,7 +14,7 @@ export default function Manifesto() {
       >
         You read the label but you don&apos;t understand it.{" "}
         <em>That</em> is the problem. Every packaged product has mandatory
-        disclosures — MRP, FSSAI licence, net quantity, ingredients.
+        disclosures — MRP, Country of Origin, net quantity, customer care details.
         Most people walk past all of it. PackWise turns that fine print into{" "}
         <em>one honest intelligence report</em> you can actually act on.
       </motion.p>

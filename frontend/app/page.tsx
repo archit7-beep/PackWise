@@ -7,6 +7,7 @@ import AccuracySection from "@/components/AccuracySection";
 import OCRSection from "@/components/OCRSection";
 import FAQSection from "@/components/FAQSection";
 import Footer from "@/components/Footer";
+import DownloadApp from "@/components/DownloadApp";
 
 export default function Home() {
   return (
@@ -38,6 +39,9 @@ export default function Home() {
 
         {/* 7. FAQ — Accordion */}
         <FAQSection />
+
+        {/* 8. App Download */}
+        <DownloadApp />
       </main>
 
       {/* Footer with team credits */}

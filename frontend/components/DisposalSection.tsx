@@ -58,6 +58,13 @@ export default function DisposalSection({ data }: { data?: any }) {
           <div>
             <h3 style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 800, color: "#166534", margin: "0 0 8px" }}>How to dispose of this product:</h3>
             <p style={{ margin: 0, fontSize: 16, color: "#15803d", lineHeight: 1.6 }}>{data.disposal_instructions}</p>
+            
+            {(data.is_estimated || data.source === "DETERMINISTIC_RULES") && (
+              <div style={{ marginTop: 12, padding: "8px 12px", background: "rgba(245, 158, 11, 0.12)", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: 10, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "#92400e" }}>
+                <span>⚠️</span>
+                <span><strong>Estimated Profile:</strong> Packaging & disposal metrics are heuristically assumed based on standard commodity norms (unconfirmed by visual VLM).</span>
+              </div>
+            )}
           </div>
           <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#22c55e", display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontSize: 32, boxShadow: "0 8px 24px rgba(34, 197, 94, 0.25)", flexShrink: 0 }}>
             ♻️

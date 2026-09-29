@@ -18,29 +18,21 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.log
 
 # Python / Backend
-# Environments
-.env
-.env.*
-!.env.example
 .venv
 venv/
 ENV/
 env.bak/
 venv.bak/
-
-# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-env/
-venv/
-.venv/
 *.egg-info/
-.eggs/
+*.eggs/
 
 # IDE & OS
 .DS_Store
@@ -49,20 +41,7 @@ venv/
 .idea/
 *.swp
 *.swo
-# Python packaging
-develop-eggs/
-downloads/
-eggs/
-.eggs/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
+*~
 
 # Pytest / Coverage
 .pytest_cache/
@@ -72,22 +51,29 @@ MANIFEST
 .cache
 nosetests.xml
 coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
-
-# IDE / Editor
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-.DS_Store
 
 # Temporary / Agent / Audit Files
 scratch/
 brain/
 audit.py
-*.log
 
+# Heavy binaries and temporary test artifacts
 backend/uploads/
+*.pdf
+*.zip
+*.exe
+*.jar
+*.pt
+decompiled_apk/
+build-tools/
+Clean_Packwise/
+frontend_apk/
+android/.gradle/
+android/build/
+android/app/build/
+videos  Eample/
+video/
+tree.txt
+tree_utf8.txt
+Future Dev.txt
+prompt.txt

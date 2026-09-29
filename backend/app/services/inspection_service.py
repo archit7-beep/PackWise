@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
@@ -93,6 +93,7 @@ async def save_ocr_result(db: AsyncSession, inspection_id: uuid.UUID, ocr_data: 
     Saves the aggregated OCRResult for the inspection.
     """
     try:
+        await db.execute(delete(OCRResult).where(OCRResult.inspection_id == inspection_id))
         result = OCRResult(
             id=uuid.uuid4(),
             inspection_id=inspection_id,
@@ -113,21 +114,43 @@ async def save_ocr_result(db: AsyncSession, inspection_id: uuid.UUID, ocr_data: 
             status_code=500
         ) from e
 
-async def save_extracted_product(db: AsyncSession, inspection_id: uuid.UUID, extracted_data: ExtractedProductData, original_nlp_data: ExtractedProductData = None) -> None:
+async def save_extracted_product(
+    db: AsyncSession, 
+    inspection_id: uuid.UUID, 
+    extracted_data: ExtractedProductData, 
+    original_nlp_data: ExtractedProductData = None,
+    sustainability_data: dict[str, Any] = None
+) -> None:
     """
-    Saves the NLP ExtractedProduct output.
+    Saves the NLP ExtractedProduct output including sustainability & disposal intelligence.
     """
     try:
+        await db.execute(delete(ExtractedProduct).where(ExtractedProduct.inspection_id == inspection_id))
         # Pydantic model dumped to JSON compatible dict
         data_json = extracted_data.model_dump(mode="json")
+        if sustainability_data:
+            data_json["sustainability"] = sustainability_data
+            
         original_json = original_nlp_data.model_dump(mode="json") if original_nlp_data else None
         
+        metrology_dict = extracted_data.metrology.model_dump(mode="json") if getattr(extracted_data, "metrology", None) else None
+        nutrition_dict = extracted_data.nutrition.model_dump(mode="json") if getattr(extracted_data, "nutrition", None) else None
+        packaging_dict = extracted_data.packaging.model_dump(mode="json") if getattr(extracted_data, "packaging", None) else None
+
         result = ExtractedProduct(
             id=uuid.uuid4(),
             inspection_id=inspection_id,
             data=data_json,
             original_nlp_data=original_json,
-            confidence_score=extracted_data.confidence_score
+            confidence_score=extracted_data.confidence_score,
+            product_type=extracted_data.product_type,
+            raw_ocr_length=extracted_data.raw_ocr_length,
+            extracted_fields_count=extracted_data.extracted_fields_count,
+            total_supported_fields=extracted_data.total_supported_fields,
+            warnings=extracted_data.warnings or [],
+            metrology=metrology_dict,
+            nutrition=nutrition_dict,
+            packaging=packaging_dict
         )
         db.add(result)
         await db.commit()
@@ -146,6 +169,7 @@ async def save_compliance_result(db: AsyncSession, inspection_id: uuid.UUID, com
     Saves the ComplianceResult and multiple ComplianceViolations.
     """
     try:
+        await db.execute(delete(ComplianceResult).where(ComplianceResult.inspection_id == inspection_id))
         result_id = uuid.uuid4()
         
         status = None
@@ -160,14 +184,20 @@ async def save_compliance_result(db: AsyncSession, inspection_id: uuid.UUID, com
         result = ComplianceResult(
             id=result_id,
             inspection_id=inspection_id,
-            status=compliance_data.get("status", "FAIL"),
+            verdict=compliance_data.get("verdict") or compliance_data.get("status") or "fail",
             score=compliance_data.get("score"),
             as_on_date=compliance_data.get("as_on_date"),
             total_penalty_exposure_inr=compliance_data.get("total_penalty_exposure_inr"),
-            evaluated_rules=compliance_data.get("evaluated_rules", []),
-            passed_rules=compliance_data.get("passed_rules", []),
-            needs_review=compliance_data.get("needs_review", []),
-            exempted=compliance_data.get("exempted", []),
+            rule_pack_version=compliance_data.get("rule_pack_version", "unversioned"),
+            rule_ids_evaluated=compliance_data.get("rule_ids_evaluated", []),
+            passed_checks=compliance_data.get("passed_checks", []),
+            violations_json=compliance_data.get("violations", []),
+            needs_review_checks=compliance_data.get("needs_review_checks", compliance_data.get("needs_review", [])),
+            exempted_checks=compliance_data.get("exempted_checks", compliance_data.get("exempted", [])),
+            not_applicable_checks=compliance_data.get("not_applicable_checks", []),
+            indeterminate_checks=compliance_data.get("indeterminate_checks", []),
+            evidence_insufficient_checks=compliance_data.get("evidence_insufficient_checks", []),
+            full_audit_trail=compliance_data.get("full_audit_trail", []),
             llm_verification_status=status,
             llm_verification_message=message,
             llm_verification_references=references
@@ -179,14 +209,20 @@ async def save_compliance_result(db: AsyncSession, inspection_id: uuid.UUID, com
             violation = ComplianceViolation(
                 id=uuid.uuid4(),
                 compliance_result_id=result_id,
-                rule_id=v.get("rule_id"),
-                rule_name=v.get("rule_name"),
-                severity=v.get("severity"),
-                message=v.get("message"),
-                field=v.get("field"),
-                detected_value=v.get("detected_value"),
-                expected_requirement=v.get("expected_requirement"),
-                evidence=v.get("evidence")
+                rule_id=v.get("rule_id", ""),
+                rule_ref=v.get("rule_ref", v.get("expected_requirement", v.get("rule_id", ""))),
+                title=v.get("title", v.get("rule_name", "")),
+                severity=v.get("severity", "minor"),
+                status=v.get("status", "fail"),
+                message=v.get("message", v.get("explanation", "")),
+                evidence=v.get("evidence", []),
+                source_bbox=v.get("source_bbox", v.get("bbox")),
+                field_confidence=v.get("field_confidence", v.get("confidence")),
+                penalty_exposure=v.get("penalty_exposure", v.get("penalty")),
+                legal_basis=v.get("legal_basis"),
+                suggested_fix=v.get("suggested_fix"),
+                rule_version=v.get("rule_version"),
+                source_document=v.get("source_document")
             )
             db.add(violation)
             
@@ -209,7 +245,8 @@ async def get_inspection(db: AsyncSession, inspection_id: uuid.UUID) -> Inspecti
     try:
         stmt = select(Inspection).options(
             selectinload(Inspection.images),
-            selectinload(Inspection.extracted_product)
+            selectinload(Inspection.extracted_product),
+            selectinload(Inspection.compliance_result).selectinload(ComplianceResult.violations)
         ).where(Inspection.id == inspection_id)
         result = await db.execute(stmt)
         inspection = result.scalars().first()
@@ -283,7 +320,7 @@ async def get_inspections(
         stmt = select(Inspection).options(
             selectinload(Inspection.images),
             selectinload(Inspection.extracted_product),
-            selectinload(Inspection.compliance_result)
+            selectinload(Inspection.compliance_result).selectinload(ComplianceResult.violations)
         )
         
         if inspector_id:
@@ -298,3 +335,24 @@ async def get_inspections(
     except Exception as e:
         logger.error(f"Failed to retrieve inspections list: {e!s}")
         raise PackWiseException(message="Database error while retrieving inspections.", code="DATABASE_ERROR", status_code=500) from e
+
+
+async def update_inspection_image_panels(db: AsyncSession, inspection_id: uuid.UUID, panel_labels: list[str]) -> None:
+    """
+    Updates the 'side' column for each Image associated with an inspection
+    based on AI visual panel classification.
+    """
+    try:
+        inspection = await get_inspection(db, inspection_id)
+        if not inspection or not inspection.images:
+            return
+        
+        for idx, img in enumerate(inspection.images):
+            if idx < len(panel_labels) and panel_labels[idx]:
+                img.side = panel_labels[idx]
+        
+        await db.commit()
+        logger.info(f"Updated panel classifications for inspection {inspection_id}: {panel_labels}")
+    except Exception as e:
+        await db.rollback()
+        logger.warning(f"Failed to update image panels: {e}")

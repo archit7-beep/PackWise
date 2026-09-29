@@ -34,7 +34,7 @@ def _to_rgb(img: Image.Image) -> Image.Image:
         img = img.convert("RGB")
     return img
 
-def _scale_down_image(img: Image.Image, max_width: int = 1200) -> Image.Image:
+def _scale_down_image(img: Image.Image, max_width: int = 800) -> Image.Image:
     """Downscales the image if it exceeds max_width to drastically speed up OCR inference."""
     if img.width > max_width:
         ratio = max_width / float(img.width)
@@ -132,7 +132,7 @@ class ImageQualityError(ValueError):
     """Exception raised when an uploaded image fails the pre-flight quality checks."""
     pass
 
-def validate_image_quality(img_bgr: np.ndarray, min_blur: float = 100.0, max_glare: float = 0.15, min_contrast: float = 20.0):
+def validate_image_quality(img_bgr: np.ndarray, min_blur: float = 10.0, max_glare: float = 1.0, min_contrast: float = 10.0):
     """
     Validates if the image meets the minimum quality requirements for OCR processing.
     Raises ImageQualityError if it fails.

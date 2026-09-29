@@ -34,7 +34,13 @@ export default function Loader() {
         >
           {/* Animated brand word */}
           <motion.div
-            style={{ display: "flex", alignItems: "baseline", gap: 2, overflow: "hidden" }}
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              gap: 2,
+              padding: "8px 28px 12px 16px",
+              overflow: "hidden",
+            }}
             initial="hidden"
             animate="visible"
             variants={{
@@ -45,7 +51,7 @@ export default function Loader() {
               <motion.span
                 key={i}
                 variants={{
-                  hidden: { y: 60, opacity: 0 },
+                  hidden: { y: 80, opacity: 0 },
                   visible: {
                     y: 0,
                     opacity: 1,
@@ -56,10 +62,11 @@ export default function Loader() {
                   fontFamily: "var(--display)",
                   fontWeight: 900,
                   fontSize: "clamp(52px, 10vw, 120px)",
-                  letterSpacing: "-0.04em",
-                  lineHeight: 1,
+                  letterSpacing: "-0.035em",
+                  lineHeight: 1.1,
                   color: i < 4 ? "var(--ink)" : "var(--orange)",
                   display: "inline-block",
+                  paddingRight: i === LETTERS.length - 1 ? 8 : 0,
                 }}
               >
                 {letter}

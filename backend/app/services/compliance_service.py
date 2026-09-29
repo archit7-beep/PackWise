@@ -94,10 +94,18 @@ def _map_to_engine_fields(data: ExtractedProductData) -> dict:
 def _map_product_context(data: ExtractedProductData) -> dict:
     m = data.metrology
     is_imported = bool(m.country_of_origin) or bool(m.importer_details)
+    
+    # The LLM may return an empty NutritionData object like {}, so we must check if it has any actual fields
+    has_nutrition = False
+    if data.nutrition is not None:
+        nutrition_dict = data.nutrition.model_dump(exclude_unset=True, exclude_none=True)
+        if nutrition_dict:
+            has_nutrition = True
+            
     is_food = (
-        data.nutrition is not None 
-        or (data.packaging and data.packaging.fssai_license_number)
-        or (data.packaging and data.packaging.is_vegetarian is not None)
+        has_nutrition 
+        or (data.packaging and data.packaging.fssai_license_number and data.packaging.fssai_license_number.value is not None)
+        or (data.packaging and data.packaging.is_vegetarian is not None and data.packaging.is_vegetarian.value is not None)
     )
     category = "food" if is_food else "general"
     return {"category": category, "is_imported": is_imported}
@@ -143,15 +151,24 @@ class ComplianceService:
         result = run_compliance_check(product, fields, rules=_ACTIVE_RULES, exemptions=_EXEMPTIONS)
 
         return {
+            "verdict": result.verdict,
             "status": result.verdict,
             "score": result.score,
             "as_on_date": result.as_on_date,
             "total_penalty_exposure_inr": result.total_penalty_exposure_inr,
+            "rule_pack_version": result.rule_pack_version,
             "evaluated_rules": [r.id for r in _ACTIVE_RULES],
-            "passed_rules": [_passed_to_dict(v) for v in result.passed_checks],
-            "violations": [_violation_to_dict(v) for v in result.violations],
-            "needs_review": [_violation_to_dict(v) for v in result.needs_review_checks],
-            "exempted": [_violation_to_dict(v) for v in result.exempted_checks],
+            "passed_rules": [v.to_contract_dict() for v in result.passed_checks],
+            "passed_checks": [v.to_contract_dict() for v in result.passed_checks],
+            "violations": [v.to_contract_dict() for v in result.violations],
+            "needs_review": [v.to_contract_dict() for v in result.needs_review_checks],
+            "needs_review_checks": [v.to_contract_dict() for v in result.needs_review_checks],
+            "exempted": [v.to_contract_dict() for v in result.exempted_checks],
+            "exempted_checks": [v.to_contract_dict() for v in result.exempted_checks],
+            "not_applicable_checks": [v.to_contract_dict() for v in result.not_applicable_checks],
+            "indeterminate_checks": [v.to_contract_dict() for v in result.indeterminate_checks],
+            "evidence_insufficient_checks": [v.to_contract_dict() for v in result.evidence_insufficient_checks],
+            "full_audit_trail": result.full_audit_trail(),
         }
 
 

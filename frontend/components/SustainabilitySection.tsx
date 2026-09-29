@@ -76,6 +76,12 @@ export default function SustainabilitySection({ data }: { data?: any }) {
           ))}
         </div>
 
+        {(data.is_estimated || data.source === "DETERMINISTIC_RULES") && (
+          <div style={{ textAlign: "center", maxWidth: 640, margin: "0 auto", padding: "10px 18px", background: "rgba(245, 158, 11, 0.08)", border: "1px solid rgba(245, 158, 11, 0.25)", borderRadius: 100, fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
+            <span style={{ color: "#d97706", marginRight: 6 }}>⚠️ Heuristic Profile:</span>
+            Sustainability metrics are estimated based on standard commodity packaging norms (unconfirmed by visual VLM).
+          </div>
+        )}
       </div>
     </section>
   );

@@ -55,8 +55,10 @@ export interface ComplianceResultResponse {
   total_penalty_exposure_inr?: number | null;
   evaluated_rules: string[];
   passed_rules: ComplianceRuleItemResponse[];
+  passed_checks?: ComplianceRuleItemResponse[];
   violations: ComplianceViolationResponse[];
   needs_review?: ComplianceRuleItemResponse[] | null;
+  needs_review_checks?: ComplianceRuleItemResponse[];
   exempted?: ComplianceRuleItemResponse[] | null;
   evaluated_at: string;
   llm_verification_status?: string | null;

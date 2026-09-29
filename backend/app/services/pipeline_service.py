@@ -15,10 +15,12 @@ from app.services.inspection_service import (
     save_extracted_product,
     save_ocr_result,
     update_inspection_status,
+    update_inspection_image_panels,
 )
 from app.services.llm_verification_service import llm_verification_service
 from app.services.nlp_service import nlp_service
 from app.services.ocr_service import ocr_service
+from app.services.object_detection_service import object_detection_service
 
 
 class PipelineService:
@@ -38,10 +40,16 @@ class PipelineService:
                 await update_inspection_status(db, inspection_id, InspectionStatus.PROCESSING)
 
                 inspection = await get_inspection(db, inspection_id)
-                image_paths = [img.storage_path for img in inspection.images]
+                raw_image_paths = [img.storage_path for img in inspection.images]
 
-                if not image_paths:
+                if not raw_image_paths:
                     logger.warning(f"Inspection {inspection_id} has no images.")
+
+                # Expand multi-product images if group photo / multiple products detected
+                image_paths = []
+                for img_p in raw_image_paths:
+                    crops = object_detection_service.detect_and_crop(img_p)
+                    image_paths.extend(crops)
 
                 # ── 2. Parallel Extraction: OCR/NLP vs VLM ─────────────────────────
                 import asyncio
@@ -56,27 +64,37 @@ class PipelineService:
                     regs = ocr_res.get("regions", [])
                     
                     t_nlp = time.perf_counter()
-                    nlp_res = await nlp_service.extract_from_ocr(full_txt, ocr_regions=regs)
+                    nlp_res = await nlp_service.extract_from_ocr(full_txt, ocr_regions=regs, use_llm=False)
                     timings["nlp"] = (time.perf_counter() - t_nlp) * 1000
                     return ocr_res, nlp_res
                     
                 async def run_vlm():
-                    t_vlm = time.perf_counter()
-                    empty_nlp = ExtractedProductData(metrology=MetrologyData())
-                    # Force Gemini to act as a pure VLM by passing no OCR text
-                    vlm_res, _ = await llm_verification_service.refine_product_data(
-                        "", empty_nlp, image_paths=image_paths
-                    )
-                    timings["llm_vlm"] = (time.perf_counter() - t_vlm) * 1000
-                    return vlm_res
+                    try:
+                        t_vlm = time.perf_counter()
+                        empty_nlp = ExtractedProductData(metrology=MetrologyData())
+                        vlm_res, _, detected_panels = await asyncio.wait_for(
+                            llm_verification_service.refine_product_data(
+                                "", empty_nlp, image_paths=image_paths
+                            ),
+                            timeout=25.0
+                        )
+                        timings["llm_vlm"] = (time.perf_counter() - t_vlm) * 1000
+                        return vlm_res, detected_panels
+                    except Exception as e:
+                        logger.warning(f"VLM (Gemini) failed or timed out within 25s: {e}. Bypassing VLM and continuing with deterministic OCR/NLP.")
+                        return ExtractedProductData(metrology=MetrologyData()), []
 
                 t_parallel = time.perf_counter()
-                (ocr_data, nlp_data), vlm_data = await asyncio.gather(
+                (ocr_data, nlp_data), (vlm_data, detected_panels) = await asyncio.gather(
                     run_ocr_and_nlp(),
                     run_vlm()
                 )
                 timings["parallel_extraction_total"] = (time.perf_counter() - t_parallel) * 1000
                 
+                # Persist detected image panels to database
+                if detected_panels:
+                    await update_inspection_image_panels(db, inspection_id, detected_panels)
+
                 # Validate and Save OCR
                 try:
                     validated_ocr = OCRResult(**ocr_data)
@@ -111,8 +129,19 @@ class PipelineService:
                 )
                 logger.info(f"FIELD_SOURCES {' | '.join(src_log_parts)}")
 
+                # Generate Packaging & Sustainability profile (VLM or deterministic fallback)
+                from app.services.disposal_service import disposal_service
+                prod_brand = _get_val(m.brand_name)
+                prod_generic = _get_val(m.generic_name_of_commodity)
+                full_prod_name = f"{prod_brand or ''} {prod_generic or ''}".strip()
+                sustainability_profile = disposal_service.generate_sustainability_profile(
+                    product_name=full_prod_name,
+                    generic_name=prod_generic,
+                    ocr_text=ocr_data.get("full_text", ""),
+                )
+
                 await save_extracted_product(
-                    db, inspection_id, verified_data, original_nlp_data=nlp_data
+                    db, inspection_id, verified_data, original_nlp_data=nlp_data, sustainability_data=sustainability_profile
                 )
 
                 # ── 5. Deterministic Compliance ────────────────────────
@@ -121,8 +150,8 @@ class PipelineService:
                 timings["compliance"] = (time.perf_counter() - t0) * 1000
 
                 try:
-                    from app.schemas.compliance import ComplianceResultCreate
-                    validated_compliance = ComplianceResultCreate(**compliance_data)
+                    from app.schemas.compliance import ComplianceResult
+                    validated_compliance = ComplianceResult(**compliance_data)
                 except ValidationError as e:
                     logger.error(f"Compliance validation failed: {e}")
                     raise PackWiseException(
@@ -134,10 +163,17 @@ class PipelineService:
                 # ── 6. Optional LLM Advisory ───────────────────────────
                 t0 = time.perf_counter()
                 full_text = ocr_data.get("full_text", "")
-                llm_advisory = await llm_verification_service.verify_compliance(
-                    full_text, verified_data, validated_compliance, image_paths=image_paths
-                )
-                timings["llm_advisory"] = (time.perf_counter() - t0) * 1000
+                llm_advisory = None
+                try:
+                    llm_advisory = await asyncio.wait_for(
+                        llm_verification_service.verify_compliance(
+                            full_text, verified_data, validated_compliance, image_paths=image_paths
+                        ),
+                        timeout=8.0
+                    )
+                    timings["llm_advisory"] = (time.perf_counter() - t0) * 1000
+                except Exception as e:
+                    logger.warning(f"LLM Advisory failed or timed out: {e}. Proceeding with deterministic rule engine only.")
 
                 # ── 7. Save to DB ──────────────────────────────────────
                 t0 = time.perf_counter()

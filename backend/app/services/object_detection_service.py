@@ -33,30 +33,41 @@ class ObjectDetectionService:
         try:
             results = self.model(image_path, conf=0.15)
             
-            # Extract bounding boxes
-            boxes = results[0].boxes.xyxy.cpu().numpy()
+            # Extract bounding boxes and class IDs
+            boxes_data = results[0].boxes
+            boxes = boxes_data.xyxy.cpu().numpy()
+            classes = boxes_data.cls.cpu().numpy() if boxes_data.cls is not None else [None] * len(boxes)
             
             if len(boxes) <= 1:
                 logger.info("YOLO detected 1 or 0 prominent objects. No cropping needed.")
                 return [image_path]
                 
-            # Filter boxes to only include reasonably sized ones
-            # (e.g. > 5% of the image area)
             img = Image.open(image_path)
             img_w, img_h = img.size
             img_area = img_w * img_h
             
+            # COCO classes to ignore (furniture, person, clothing, floor)
+            ignored_classes = {0, 56, 57, 59, 60, 61, 62} # person, chair, couch, bed, table, toilet, tv
+            
             valid_boxes = []
-            for box in boxes:
+            for i, box in enumerate(boxes):
                 x1, y1, x2, y2 = box
-                area = (x2 - x1) * (y2 - y1)
-                if area > img_area * 0.05:  # Must be at least 5% of image
+                cls_id = int(classes[i]) if classes[i] is not None else -1
+                if cls_id in ignored_classes:
+                    continue
+                    
+                w = x2 - x1
+                h = y2 - y1
+                area = w * h
+                
+                # Must be at least 8% of image area, and occupy at least 30% of image height
+                if area > img_area * 0.08 and h > img_h * 0.30:
                     valid_boxes.append(box)
                     
             if len(valid_boxes) <= 1:
                 return [image_path]
                 
-            # Filter out overlapping boxes (e.g. YOLO detecting a label inside a bottle)
+            # Filter out overlapping boxes
             def compute_overlap(boxA, boxB):
                 xA = max(boxA[0], boxB[0])
                 yA = max(boxA[1], boxB[1])
@@ -69,26 +80,23 @@ class ObjectDetectionService:
                 
                 smaller_area = min(boxAArea, boxBArea)
                 if smaller_area == 0: return 0
-                # Return the percentage of the smaller box that is covered
                 return interArea / smaller_area
 
             filtered_boxes = []
             for box in valid_boxes:
                 keep = True
-                for i, kept_box in enumerate(filtered_boxes):
-                    if compute_overlap(box, kept_box) > 0.50:  # 50% overlap threshold
+                for j, kept_box in enumerate(filtered_boxes):
+                    if compute_overlap(box, kept_box) > 0.40:
                         keep = False
-                        # Keep the larger of the two boxes
                         area1 = (box[2] - box[0]) * (box[3] - box[1])
                         area2 = (kept_box[2] - kept_box[0]) * (kept_box[3] - kept_box[1])
                         if area1 > area2:
-                            filtered_boxes[i] = box
+                            filtered_boxes[j] = box
                         break
                 if keep:
                     filtered_boxes.append(box)
                     
             valid_boxes = filtered_boxes
-                    
             if len(valid_boxes) <= 1:
                 return [image_path]
                 

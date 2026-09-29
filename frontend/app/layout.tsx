@@ -33,6 +33,14 @@ export const metadata: Metadata = {
     description:
       "Scan any packaged product. Get instant compliance, nutrition, and sustainability intelligence.",
   },
+  icons: {
+    icon: [
+      { url: "/pw-logo.png", type: "image/png" },
+      { url: "/icon.png", type: "image/png" },
+    ],
+    shortcut: "/pw-logo.png",
+    apple: "/pw-logo.png",
+  },
 };
 
 export default function RootLayout({
@@ -41,7 +49,25 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              try {
+                var saved = localStorage.getItem('theme');
+                if (saved === 'dark') {
+                  document.documentElement.setAttribute('data-theme', 'dark');
+                } else {
+                  document.documentElement.setAttribute('data-theme', 'light');
+                }
+              } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+              }
+            `,
+          }}
+        />
+      </head>
       <body className={`${inter.variable} ${interTight.variable}`}>
         <Loader />
         {children}

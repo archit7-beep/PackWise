@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     TEST_DATABASE_URL: str = ""
     TESTING: bool = False
     GEMINI_API_KEY: str = ""
+    GROQ_API_KEY: str = ""
 
     # Auth
     SECRET_KEY: str = "supersecretkey_please_change_in_production"

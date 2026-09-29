@@ -21,7 +21,7 @@ Design notes for the team:
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -53,38 +53,44 @@ class PenaltyExposure(BaseModel):
 
 class ComplianceViolation(BaseModel):
     rule_id: str
-    rule_ref: str
-    title: str
+    rule_name: str
+    rule_ref: Optional[str] = None
+    title: Optional[str] = None
     severity: Severity
-    status: ViolationStatus
+    status: ViolationStatus = "fail"
     message: str
-    evidence: list[str] = Field(default_factory=list)
+    field: Optional[str] = None
+    detected_value: Optional[str] = None
+    expected_requirement: Optional[str] = None
+    evidence: Optional[Any] = None
     source_bbox: Optional[list[int]] = None
     field_confidence: Optional[float] = None
-    penalty_exposure: Optional[PenaltyExposure] = None
+    penalty_exposure: Optional[Any] = None
     legal_basis: Optional[str] = None
     suggested_fix: Optional[str] = None
-    # --- V2, Section 25.2 / 37 (Legal Traceability) ---
-    rule_version: Optional[str] = None       # which version of this rule produced this finding
-    source_document: Optional[str] = None    # the legal source this rule claims to represent
-
+    rule_version: Optional[str] = None
+    source_document: Optional[str] = None
 
 class ComplianceResult(BaseModel):
-    verdict: OverallVerdict
-    score: int
-    as_on_date: str  # the date the compliance state was evaluated against
-    violations: list[ComplianceViolation] = Field(default_factory=list)
+    verdict: Optional[OverallVerdict] = None
+    status: Optional[OverallVerdict] = None # Backwards-compatibility alias
+    score: int = 100
+    as_on_date: str = ""
+    total_penalty_exposure_inr: int = 0
+    rule_pack_version: str = "unversioned"
+    evaluated_rules: list[str] = Field(default_factory=list)
+    rule_ids_evaluated: list[str] = Field(default_factory=list)
+    passed_rules: list[ComplianceViolation] = Field(default_factory=list)
     passed_checks: list[ComplianceViolation] = Field(default_factory=list)
+    violations: list[ComplianceViolation] = Field(default_factory=list)
+    needs_review: list[ComplianceViolation] = Field(default_factory=list)
     needs_review_checks: list[ComplianceViolation] = Field(default_factory=list)
+    exempted: list[ComplianceViolation] = Field(default_factory=list)
     exempted_checks: list[ComplianceViolation] = Field(default_factory=list)
     not_applicable_checks: list[ComplianceViolation] = Field(default_factory=list)
     indeterminate_checks: list[ComplianceViolation] = Field(default_factory=list)
     evidence_insufficient_checks: list[ComplianceViolation] = Field(default_factory=list)
-    total_penalty_exposure_inr: int = 0
-    # --- V2, Section 34 (Historical Reproducibility) ---
-    # "Old inspections must not change merely because the law changed later."
-    # Every result records exactly which rules (by id + version) were used,
-    # so re-running an old inspection later always reproduces the same
-    # outcome even after the live rule set has moved on.
-    rule_pack_version: str = "unversioned"
-    rule_ids_evaluated: list[str] = Field(default_factory=list)
+    full_audit_trail: list[dict] = Field(default_factory=list)
+
+ComplianceViolation.model_rebuild()
+ComplianceResult.model_rebuild()

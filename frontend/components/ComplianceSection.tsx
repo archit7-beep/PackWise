@@ -39,17 +39,21 @@ export default function ComplianceSection({ complianceResult }: ComplianceSectio
         <div className="spinner" style={{ marginBottom: 24 }}></div>
         <h2 style={{ fontSize: "clamp(24px, 3vw, 36px)", marginBottom: 12 }}>Evaluating Legal Rules...</h2>
         <p style={{ color: "var(--muted)", maxWidth: 400 }}>
-          Checking the extracted product fields against Legal Metrology and FSSAI deterministic rules.
+          Checking the extracted product fields against the deterministic mandates of Legal Metrology Rule 6(1).
         </p>
       </section>
     );
   }
 
-  const passedRules: ComplianceRuleItemResponse[] = Array.isArray(complianceResult.passed_rules)
+  const passedRules: ComplianceRuleItemResponse[] = Array.isArray(complianceResult.passed_checks)
+    ? complianceResult.passed_checks
+    : Array.isArray(complianceResult.passed_rules)
     ? complianceResult.passed_rules
     : [];
   const violations: ComplianceViolationResponse[] = complianceResult.violations || [];
-  const needsReview: ComplianceRuleItemResponse[] = Array.isArray(complianceResult.needs_review)
+  const needsReview: ComplianceRuleItemResponse[] = Array.isArray(complianceResult.needs_review_checks)
+    ? complianceResult.needs_review_checks
+    : Array.isArray(complianceResult.needs_review)
     ? complianceResult.needs_review
     : [];
 
@@ -156,91 +160,107 @@ export default function ComplianceSection({ complianceResult }: ComplianceSectio
 
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             {/* ── Passed Rules ── */}
-            {passedRules.map((rule, i) => (
-              <motion.div
-                key={rule.rule_id}
-                initial={{ opacity: 0, x: -10 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.04, duration: 0.4, ease: EASE }}
-                style={{
-                  display: "flex", alignItems: "center", gap: 10,
-                  padding: "10px 14px", borderRadius: "var(--r)",
-                  background: "rgba(34,197,94,0.04)",
-                }}
-              >
-                <span style={{ color: "#16a34a", fontSize: 16, fontWeight: 900, flexShrink: 0 }}>✓</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>{rule.rule_name || rule.title || rule.rule_id}</span>
-                </div>
-                <span style={{ fontSize: 10, fontWeight: 600, color: "#16a34a", background: "rgba(34,197,94,0.1)", padding: "2px 8px", borderRadius: 100, textTransform: "uppercase", flexShrink: 0 }}>
-                  pass
-                </span>
-              </motion.div>
-            ))}
+            {passedRules.map((rule, i) => {
+              const ruleTitle = typeof rule === 'string' ? rule : (rule.rule_name || rule.title || rule.rule_id || "Passed Rule");
+              return (
+                <motion.div
+                  key={typeof rule === 'string' ? rule : (rule.rule_id || i)}
+                  initial={{ opacity: 0, x: -10 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: i * 0.04, duration: 0.4, ease: EASE }}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 10,
+                    padding: "10px 14px", borderRadius: "var(--r)",
+                    background: "rgba(34,197,94,0.04)",
+                  }}
+                >
+                  <span style={{ color: "#16a34a", fontSize: 16, fontWeight: 900, flexShrink: 0 }}>✓</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>{String(ruleTitle)}</span>
+                  </div>
+                  <span style={{ fontSize: 10, fontWeight: 600, color: "#16a34a", background: "rgba(34,197,94,0.1)", padding: "2px 8px", borderRadius: 100, textTransform: "uppercase", flexShrink: 0 }}>
+                    pass
+                  </span>
+                </motion.div>
+              );
+            })}
 
             {/* ── Needs Review ── */}
-            {needsReview.map((rule, i) => (
-              <motion.div
-                key={rule.rule_id}
-                initial={{ opacity: 0, x: -10 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: (passedCount + i) * 0.04, duration: 0.4, ease: EASE }}
-                style={{
-                  display: "flex", alignItems: "flex-start", gap: 10,
-                  padding: "10px 14px", borderRadius: "var(--r)",
-                  background: "rgba(245,158,11,0.04)",
-                }}
-              >
-                <span style={{ color: "#f59e0b", fontSize: 16, fontWeight: 900, flexShrink: 0, marginTop: 1 }}>⚠</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>{rule.rule_name || rule.title || rule.rule_id}</span>
-                  <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>{rule.message}</p>
-                  {rule.detected_value && (
-                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "#f59e0b" }}>Detected: {rule.detected_value}</p>
-                  )}
-                </div>
-                <span style={{ fontSize: 10, fontWeight: 600, color: "#f59e0b", background: "rgba(245,158,11,0.1)", padding: "2px 8px", borderRadius: 100, textTransform: "uppercase", flexShrink: 0 }}>
-                  review
-                </span>
-              </motion.div>
-            ))}
+            {needsReview.map((rule: any, i: number) => {
+              const ruleTitle = typeof rule === 'string' ? rule : (rule.rule_name || rule.title || rule.rule_id || "Review Required");
+              const rawDet = rule.detected_value;
+              const detected = rawDet ? (typeof rawDet === 'object' ? (rawDet.value !== undefined ? String(rawDet.value) : JSON.stringify(rawDet)) : String(rawDet)) : null;
+              
+              return (
+                <motion.div
+                  key={typeof rule === 'string' ? rule : (rule.rule_id || i)}
+                  initial={{ opacity: 0, x: -10 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: (passedCount + i) * 0.04, duration: 0.4, ease: EASE }}
+                  style={{
+                    display: "flex", alignItems: "flex-start", gap: 10,
+                    padding: "10px 14px", borderRadius: "var(--r)",
+                    background: "rgba(245,158,11,0.04)",
+                  }}
+                >
+                  <span style={{ color: "#f59e0b", fontSize: 16, fontWeight: 900, flexShrink: 0, marginTop: 1 }}>⚠</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>{String(ruleTitle)}</span>
+                    {rule.message && <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>{typeof rule.message === 'object' ? JSON.stringify(rule.message) : String(rule.message)}</p>}
+                    {detected && (
+                      <p style={{ margin: "2px 0 0", fontSize: 11, color: "#f59e0b" }}>Detected: {detected}</p>
+                    )}
+                  </div>
+                  <span style={{ fontSize: 10, fontWeight: 600, color: "#f59e0b", background: "rgba(245,158,11,0.1)", padding: "2px 8px", borderRadius: 100, textTransform: "uppercase", flexShrink: 0 }}>
+                    review
+                  </span>
+                </motion.div>
+              );
+            })}
 
             {/* ── Violations ── */}
-            {violations.map((violation, i) => (
-              <motion.div
-                key={violation.id || violation.rule_id}
-                initial={{ opacity: 0, x: -10 }}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: (passedCount + needsReviewCount + i) * 0.04, duration: 0.4, ease: EASE }}
-                style={{
-                  display: "flex", alignItems: "flex-start", gap: 10,
-                  padding: "10px 14px", borderRadius: "var(--r)",
-                  background: "rgba(239,68,68,0.04)",
-                }}
-              >
-                <span style={{ color: "#ef4444", fontSize: 16, fontWeight: 900, flexShrink: 0, marginTop: 1 }}>✗</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>{violation.rule_name || violation.title || violation.rule_id}</span>
-                  <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>{violation.message}</p>
-                  {violation.detected_value && (
-                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "#ef4444" }}>
-                      Detected: {violation.detected_value}
-                    </p>
-                  )}
-                  {violation.expected_requirement && (
-                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--peri-ink)", opacity: 0.8 }}>
-                      Basis: {violation.expected_requirement}
-                    </p>
-                  )}
-                </div>
-                <span style={{ fontSize: 10, fontWeight: 600, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: "2px 8px", borderRadius: 100, textTransform: "uppercase", flexShrink: 0 }}>
-                  {violation.severity}
-                </span>
-              </motion.div>
-            ))}
+            {violations.map((violation: any, i: number) => {
+              const ruleTitle = typeof violation === 'string' ? violation : (violation.rule_name || violation.title || violation.rule_id || "Violation");
+              const rawDet = violation.detected_value;
+              const detected = rawDet ? (typeof rawDet === 'object' ? (rawDet.value !== undefined ? String(rawDet.value) : JSON.stringify(rawDet)) : String(rawDet)) : null;
+              const basis = violation.expected_requirement ? (typeof violation.expected_requirement === 'object' ? JSON.stringify(violation.expected_requirement) : String(violation.expected_requirement)) : null;
+
+              return (
+                <motion.div
+                  key={typeof violation === 'string' ? violation : (violation.id || violation.rule_id || i)}
+                  initial={{ opacity: 0, x: -10 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: (passedCount + needsReviewCount + i) * 0.04, duration: 0.4, ease: EASE }}
+                  style={{
+                    display: "flex", alignItems: "flex-start", gap: 10,
+                    padding: "10px 14px", borderRadius: "var(--r)",
+                    background: "rgba(239,68,68,0.04)",
+                  }}
+                >
+                  <span style={{ color: "#ef4444", fontSize: 16, fontWeight: 900, flexShrink: 0, marginTop: 1 }}>✗</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontWeight: 700, fontSize: 13, color: "var(--ink)" }}>{String(ruleTitle)}</span>
+                    {violation.message && <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>{typeof violation.message === 'object' ? JSON.stringify(violation.message) : String(violation.message)}</p>}
+                    {detected && (
+                      <p style={{ margin: "2px 0 0", fontSize: 11, color: "#ef4444" }}>
+                        Detected: {detected}
+                      </p>
+                    )}
+                    {basis && (
+                      <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--peri-ink)", opacity: 0.8 }}>
+                        Basis: {basis}
+                      </p>
+                    )}
+                  </div>
+                  <span style={{ fontSize: 10, fontWeight: 600, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: "2px 8px", borderRadius: 100, textTransform: "uppercase", flexShrink: 0 }}>
+                    {violation.severity || "violation"}
+                  </span>
+                </motion.div>
+              );
+            })}
           </div>
 
           {/* Summary badges */}

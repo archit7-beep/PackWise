@@ -39,18 +39,20 @@ class NLPService:
 
     # ── MRP ──────────────────────────────────────────────────────────────
     _MRP_PATTERNS = [
-        re.compile(r'(?i)(?:MRP|M\.R\.P)\s*[:/\-\.\?;]?\s*(?:Rs\.?|₹|INR)?\s*(\d+(?:\.\d{1,2})?)'),
-        re.compile(r'(?i)(?:MRP|M\.R\.P)\s*[:/\-\.\?;₹Rs]*\s*(\d+(?:\.\d{1,2})?)'),
+        re.compile(r'(?i)(?:[MV]RP|[MV]\.R\.P|Max\.?\s*Retail\s*Price|Maximum\s*Retail\s*Price|Retail\s*Price)\s*[:/\-\.\?;]?\s*(?:Rs\.?|₹|INR)?\s*(\d+(?:\.\d{1,2})?)'),
+        re.compile(r'(?i)(?:[MV]RP|[MV]\.R\.P|Max\.?\s*Retail\s*Price|Maximum\s*Retail\s*Price)\s*[:/\-\.\?;₹Rs]*\s*(\d+(?:\.\d{1,2})?)'),
+        re.compile(r'(?i)(?:Rs\.?|₹)\s*(\d+(?:\.\d{1,2})?)\s*(?:incl\.?\s*of\s*all\s*taxes|\(incl|\(inclusive)'),
     ]
 
-    _UNIT_PRICE_PATTERN = re.compile(r'(?i)(?:unit\s*price|price\s*per|rate)\s*[:/\-\.\?;]?\s*(?:Rs\.?|₹)?\s*(\d+(?:\.\d{1,2})?)')
+    _UNIT_PRICE_PATTERN = re.compile(r'(?i)(?:unit\s*(?:sale\s*)?price|price\s*per|rate|u\.s\.p)\s*[:/\-\.\?;]?\s*(?:Rs\.?|₹)?\s*(\d+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?\s*(?:per|/)\s*[a-zA-Z]+)')
 
     # ── Best Before / Expiry ─────────────────────────────────────────────
     _BB_PATTERNS = [
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d+\s*(?:months?|days?|years?)\s*from\s*(?:mfg|manufacture|manufacturing|packaging|pack|manufactured))'),
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d+\s*(?:months?|days?|years?))'),
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4})'),
-        re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d{1,2}(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{2,4})'),
+        re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*\.?\s*\d{2,4})'),
+        re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*\.?[-/\.]\d{2,4})'),
         re.compile(r'(?i)(?:best\s*before|expiry\s*date|expiry|use\s*by|bb)\s*[:/\-\.\?;]?\s*((?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{2,4})'),
     ]
 
@@ -64,17 +66,21 @@ class NLPService:
 
     # ── Net Quantity & Volume ─────────────────────────────────────────────────────
     _NET_QTY_PATTERNS = [
-        # Priority 1: Must have "net", "qty", "weight", "wt", or "volume" label. (Also captures multipack info like "300g (150g x 2)")
-        re.compile(r'(?i)(?:net\s*(?:qty|quantity|weight|wt|vol|volume)?\s*[:\.]?\s*)([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b.*?(?:\([0-9]+\s*[A-Za-z]+\s*[xX]\s*[0-9]+[A-Za-z]*\))?)', re.IGNORECASE | re.DOTALL)
+        re.compile(r'(?i)(?:net\s*(?:qty|quantity|weight|wt|vol|volume)?\s*[:\.]?\s*)([0-9]+(?:\.[0-9]+)?\s*(?:g|gram|grams|gm|gms|kg|kilogram|kilograms|ml|millilitre|milliliter|l|liter|litre|litres|N|num|pcs|pieces|units)\b.*?(?:\([0-9]+\s*[A-Za-z]+\s*[xX]\s*[0-9]+[A-Za-z]*\))?)', re.IGNORECASE | re.DOTALL),
+        re.compile(r'(?i)\b([0-9]+(?:\.[0-9]+)?\s*(?:g|gm|gms|kg|ml|l|ltr))\b', re.IGNORECASE)
     ]
+
     
     _VOLUME_PATTERNS = [
-        re.compile(r'(?i)(?:volume|vol)\s*[:/\-\.\?;]?\s*(\d+(?:\.\d+)?\s*(?:ml|l|ltr|litre|litres))\b')
+        re.compile(r'(?i)(?:volume|vol|net\s*vol)\s*[:/\-\.\?;]?\s*(\d+(?:\.\d+)?\s*(?:ml|l|ltr|litre|litres))\b')
     ]
     
     # ── Dates ────────────────────────────────────────────────────────
     _MFG_DATE_PATTERNS = [
-        re.compile(r'(?i)(?:mfg\.?(?:\s*date)?|manufactured(?:\s*date)?)\s*[:/\-\.\?;]?\s*(\d{2}[/\-\.]\d{2,4}|\w{3}\s*\d{2,4}|\d{2}[/\-\.]\w{3}[/\-\.]\d{2,4})')
+        re.compile(r'(?i)(?:mfg\.?\s*(?:date)?|manufacturing\s*date|mfd\.?|pkd|pkg|packed\s*on|date\s*of\s*mfg|date\s*of\s*manufacture)\s*[:/\-\.\?;]?\s*(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*\.?\s*\d{2,4})'),
+        re.compile(r'(?i)(?:mfg\.?\s*(?:date)?|manufacturing\s*date|mfd\.?|pkd|pkg|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*\.?[-/\.]\d{2,4})'),
+        re.compile(r'(?i)(?:mfg\.?\s*(?:date)?|manufacturing\s*date|mfd\.?|pkd|pkg|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4})'),
+        re.compile(r'(?i)(?:mfg\.?\s*(?:date)?|manufacturing\s*date)\s*[:/\-\.\?;]?\s*(\d{2}[/\-\.]\d{2,4}|\w{3}\s*\d{2,4}|\d{2}[/\-\.]\w{3}[/\-\.]\d{2,4})')
     ]
     _EXP_DATE_PATTERNS = [
         re.compile(r'(?i)(?:exp(?:iry)?(?:\s*date)?|use\s*by|best\s*before)\s*[:/\-\.\?;]?\s*(?:.*?(?:from.*mfg|manufacture))?(?:.*?)\s*(\d{2}[/\-\.]\d{2,4}|\b[a-z]{3}\b\s*\d{2,4}|\d{2}[/\-\.]\b[a-z]{3}\b[/\-\.]\d{2,4}|.*?(?:months|days|years)\s*from\s*mfg)'),
@@ -95,13 +101,9 @@ class NLPService:
 
     # ── PKD / MFG Date ───────────────────────────────────────────────────
     _PKD_DATE_PATTERNS = [
-        re.compile(r'(?i)(?:pkd|pkg\s*d|packing\s*date|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{2,4})'),
+        re.compile(r'(?i)(?:pkd|pkg\s*d|packing\s*date|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*\.?\s*\d{2,4})'),
         re.compile(r'(?i)(?:pkd|pkg\s*d|packing\s*date|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4})'),
-        re.compile(r'(?i)(?:pkd|pkg\s*d|packing\s*date|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}\s*\d{2}\s*\d{2,4})') # handle dotted
-    ]
-    _MFG_DATE_PATTERNS = [
-        re.compile(r'(?i)(?:mfg\.?\s*(?:date)?|manufacturing\s*date)\s*[:/\-\.\?;]?\s*(\d{1,2}(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{2,4})'),
-        re.compile(r'(?i)(?:mfg\.?\s*(?:date)?|manufacturing\s*date)\s*[:/\-\.\?;]?\s*(\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4})'),
+        re.compile(r'(?i)(?:pkd|pkg\s*d|packing\s*date|packed\s*on)\s*[:/\-\.\?;]?\s*(\d{1,2}\s*\d{2}\s*\d{2,4})')
     ]
 
     # ── Consumer Care ────────────────────────────────────────────────────
@@ -240,6 +242,11 @@ class NLPService:
         is_dict = isinstance(date_result, dict)
         date_str = date_result["value"] if is_dict else date_result
         
+        # Correct common OCR noise on dot-matrix dates (e.g. '17 RUG 26' -> '17 AUG 26')
+        date_str = re.sub(r'(?i)\b(rug|avg|aug)\b', 'AUG', date_str)
+        date_str = re.sub(r'(?i)\b(0ec|dec)\b', 'DEC', date_str)
+        date_str = re.sub(r'(?i)\b(0ct|oct)\b', 'OCT', date_str)
+        date_str = re.sub(r'\s+', '-', date_str.strip())
         date_str = date_str.replace("/", "-").replace(".", "-")
         try:
             if re.match(r'^\d{1,2}-\d{1,2}-\d{4}$', date_str):
@@ -248,8 +255,14 @@ class NLPService:
             elif re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{2}$', date_str, re.IGNORECASE):
                 d = datetime.strptime(date_str, "%d-%b-%y")
                 new_str = d.strftime("%Y-%m-%d")
+            elif re.match(r'^\d{1,2}-[A-Za-z]{3}-\d{4}$', date_str, re.IGNORECASE):
+                d = datetime.strptime(date_str, "%d-%b-%Y")
+                new_str = d.strftime("%Y-%m-%d")
             elif re.match(r'^\d{1,2}-\d{2}$', date_str):
                 d = datetime.strptime(date_str, "%m-%y")
+                new_str = d.strftime("%Y-%m")
+            elif re.match(r'^\d{1,2}-\d{4}$', date_str):
+                d = datetime.strptime(date_str, "%m-%Y")
                 new_str = d.strftime("%Y-%m")
             else:
                 new_str = date_str
@@ -580,33 +593,22 @@ class NLPService:
             
         if not mrp and ocr_regions:
             spatial_mrp = self._find_closest_value_by_bbox(
-                re.compile(r'(?i)mrp'), 
+                re.compile(r'(?i)(?:mrp|m\.r\.p|max(?:imum|\.)?\s*retail\s*price|retail\s*price)'), 
                 ocr_regions, 
-                validation_pattern=re.compile(r'\d(?!\s*(?:g|gm|kg|ml|l|cm|mm)\b)', re.IGNORECASE),
-                max_dist=150.0  # Require MRP value to be reasonably close to the anchor
+                search_direction="right_only",
+                validation_pattern=re.compile(r'(?:Rs\.?|₹|INR)?\s*\d+(?:\.\d{1,2})?(?!\s*(?:g|gm|kg|ml|l|cm|mm|%|kcal)\b)', re.IGNORECASE),
+                max_dist=200.0  # Require MRP value to be strictly to the right on the same line
             )
             if spatial_mrp:
                 txt = spatial_mrp["value"].lower()
-                # Reject if spatial_mrp text says things like "SEE ON TOP" or looks like a license/batch number
-                suspicious_keywords = ["see on", "see top", "see bottom", "recn", "lic", "fssai", "batch", "mfg", "pkd", "use by", "expiry", "acidity", "regulator", "colour", "ingredient"]
-                if any(k in txt for k in suspicious_keywords) or len(re.sub(r'[^\d]', '', txt)) < 2:
-                    mrp = None
-                else:
+                # Reject if spatial_mrp text says things like "SEE ON TOP" or looks like a license/batch number or nutrition
+                suspicious_keywords = ["see on", "see top", "see bottom", "recn", "lic", "fssai", "batch", "acidity", "regulator", "colour", "ingredient", "energy", "protein", "carbohydrate", "fat"]
+                if not any(k in txt for k in suspicious_keywords) and len(re.sub(r'[^\d]', '', txt)) >= 1:
                     txt_clean = re.sub(r'\[TARGETED CROP\]\s*', '', spatial_mrp["value"], flags=re.IGNORECASE)
-                    # Try to find a standalone-ish number or price prefixed number
-                    mrp_match2 = re.search(r'(?:MRP|M\\.R\\.P\\.|Rs\\.?|INR|₹)\\s*:?\\s*(?:Rs\\.?|₹)?\\s*([0-9]{1,3}(?:[,\\s][0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)|([0-9]{1,3}(?:[,\\s][0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*(?:Rupees|Rupees\\s+Only|/-)', txt_clean, re.IGNORECASE)
-                    
-                    if not mrp_match2:
-                        # If the string is mostly numbers, we can be more lenient
-                        digits_only = re.sub(r'[^\d\.]', '', txt_clean)
-                        if len(digits_only) > 0 and len(digits_only) >= len(txt_clean) * 0.4:
-                            mrp_match2 = re.search(r'(\d+(?:\.\d{1,2})?)', txt_clean)
-                            
-                    if mrp_match2 and 5 < float(mrp_match2.group(1)) < 100000:
+                    mrp_match2 = re.search(r'(?:MRP|M\.R\.P\.|Rs\.?|INR|₹)?\s*:?\s*(?:Rs\.?|₹)?\s*([0-9]{1,3}(?:[,\s][0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)', txt_clean, re.IGNORECASE)
+                    if mrp_match2 and 2 < float(mrp_match2.group(1)) < 100000:
                         spatial_mrp["value"] = mrp_match2.group(1)
                         mrp = spatial_mrp
-                    else:
-                        mrp = None
 
         unit_price = self._search_regions(ocr_regions, [self._UNIT_PRICE_PATTERN])
         
@@ -643,7 +645,30 @@ class NLPService:
 
         # Fallback to simple extraction for dates since dates often lack strict 'MFG' prefixes
         mfg_date = self._search_regions(ocr_regions, self._MFG_DATE_PATTERNS)
+        if not mfg_date and ocr_regions:
+            spatial_mfg = self._find_closest_value_by_bbox(
+                re.compile(r'(?i)(?:mfg|mfd|manufactured|mfg\.\s*date|pkd|packed|pkg)'),
+                ocr_regions,
+                search_direction="right_or_below",
+                validation_pattern=re.compile(r'(?:\d{1,2}[-/\s\.]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*[-/\s\.]?\d{2,4}|\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4})', re.IGNORECASE),
+                max_dist=350.0
+            )
+            if spatial_mfg:
+                mfg_date = spatial_mfg
+
         expiry_date = self._search_regions(ocr_regions, self._EXP_DATE_PATTERNS)
+        if not expiry_date:
+            expiry_date = self._search_regions(ocr_regions, self._BB_PATTERNS)
+        if not expiry_date and ocr_regions:
+            spatial_bb = self._find_closest_value_by_bbox(
+                re.compile(r'(?i)(?:best\s*before|use\s*by|expiry|exp\.)'),
+                ocr_regions,
+                search_direction="right_or_below",
+                validation_pattern=re.compile(r'(?:\d{1,2}[-/\s\.]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|rug)[a-z]*[-/\s\.]?\d{2,4}|\d{1,2}[-/\.]\d{1,2}[-/\.]\d{2,4}|\d+\s*months)', re.IGNORECASE),
+                max_dist=350.0
+            )
+            if spatial_bb:
+                expiry_date = spatial_bb
         
         if not expiry_date:
             # Special logic for "EXPIRY 36 MONTHS FROM MANUFACTURED." which appears on Dove

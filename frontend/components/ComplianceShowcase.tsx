@@ -54,24 +54,24 @@ const RULES = [
     field: "mfg_date",
   },
   {
-    id: "LMPC-R6-1G",
-    ref: "Rule 6(1)(g)",
+    id: "LMPC-R11-TAMP",
+    ref: "Rule 11",
     act: "Legal Metrology Act, 2009",
-    title: "Consumer Care Details",
-    desc: "Contact details for consumer complaints — a phone number, email, or postal address — must be declared.",
-    severity: "minor",
-    penalty: "Up to ₹25,000",
-    field: "consumer_care",
+    title: "Price Tampering Detection",
+    desc: "No manufacturer or retailer shall paste a secondary sticker over the original printed MRP to alter the price.",
+    severity: "critical",
+    penalty: "₹1,00,000 + Seizure",
+    field: "tampering_check",
   },
   {
-    id: "FSSAI-LIC",
-    ref: "FSS Reg. 2.1.2(4)",
-    act: "FSSAI Act, 2006",
-    title: "FSSAI License Number",
-    desc: "All food products must display a valid 14-digit FSSAI licence number with the FSSAI logo on the label.",
-    severity: "critical",
-    penalty: "Up to ₹5,00,000",
-    field: "fssai_license",
+    id: "LMPC-SCH2-FONT",
+    ref: "Schedule II",
+    act: "Legal Metrology Act, 2009",
+    title: "Statutory Font Height",
+    desc: "Mandatory declarations must meet the minimum font height requirement (e.g., 1mm or 2mm) based on package volume.",
+    severity: "major",
+    penalty: "Up to ₹25,000",
+    field: "font_height_check",
   },
   {
     id: "LMPC-LANG",
@@ -147,9 +147,6 @@ export default function ComplianceShowcase() {
             PackWise encodes the{" "}
             <a href="https://consumeraffairs.nic.in/sites/default/files/file-uploads/latestnews/Legal_Metrology_Packaged_Commodities_Rules_2011.pdf" target="_blank" rel="noopener noreferrer" style={{ color: "var(--ink)", fontWeight: 700, textDecoration: "underline", textDecorationColor: "var(--line)", textUnderlineOffset: 3, transition: "text-decoration-color 0.2s" }} onMouseEnter={(e) => (e.currentTarget.style.textDecorationColor = "var(--orange)")} onMouseLeave={(e) => (e.currentTarget.style.textDecorationColor = "var(--line)")}>
               LMPC Rules, 2011
-            </a>{" "}and{" "}
-            <a href="https://www.fssai.gov.in/cms/food-safety-and-standards-act-2006.php" target="_blank" rel="noopener noreferrer" style={{ color: "var(--ink)", fontWeight: 700, textDecoration: "underline", textDecorationColor: "var(--line)", textUnderlineOffset: 3, transition: "text-decoration-color 0.2s" }} onMouseEnter={(e) => (e.currentTarget.style.textDecorationColor = "var(--orange)")} onMouseLeave={(e) => (e.currentTarget.style.textDecorationColor = "var(--line)")}>
-              FSSAI Act, 2006
             </a>{" "}
             into deterministic checks. Each rule maps to a specific legal clause with defined penalties.
           </p>

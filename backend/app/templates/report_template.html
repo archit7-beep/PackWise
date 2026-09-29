@@ -2,342 +2,939 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>PackWise Compliance Report</title>
+    <title>NIYAMAK - Statutory Legal Metrology Inspection & Seizure Report</title>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700;800&display=swap');
         
         :root {
+            --bg-color: #FFFFFF;
+            --surface-1: #FFFFFF;
+            --surface-2: #F8FAFC;
+            --surface-alt: #F1F5F9;
             --primary: #0F172A;
-            --surface: #FFFFFF;
-            --border: #E2E8F0;
-            --text-main: #1E293B;
-            --text-muted: #64748B;
-            --pass-bg: #DCFCE7;
-            --pass-text: #166534;
-            --fail-bg: #FEE2E2;
-            --fail-text: #991B1B;
-            --warn-bg: #FEF9C3;
-            --warn-text: #854D0E;
+            --accent-orange: #C2410C;
+            --accent-navy: #1E3A8A;
+            --accent-blue: #0284C7;
+            --text-main: #0F172A;
+            --text-muted: #475569;
+            --pass: #047857;
+            --pass-bg: #ECFDF5;
+            --pass-border: #A7F3D0;
+            --fail: #B91C1C;
+            --fail-bg: #FEF2F2;
+            --fail-border: #FECACA;
+            --warn: #B45309;
+            --warn-bg: #FFFBEB;
+            --warn-border: #FDE68A;
+            --border: #CBD5E1;
+            --border-light: #E2E8F0;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        @page {
+            size: A4;
+            margin: 12mm 14mm 14mm 14mm;
         }
 
         body {
-            font-family: 'Inter', sans-serif;
-            margin: 0;
-            padding: 40px;
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg-color);
             color: var(--text-main);
-            background-color: var(--surface);
-            line-height: 1.6;
+            margin: 0;
+            padding: 0;
+            position: relative;
+            line-height: 1.45;
+            font-size: 11px;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
         }
 
-        .header {
+        /* WATERMARK */
+        .watermark {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-35deg);
+            font-size: 85px;
+            font-weight: 900;
+            color: rgba(15, 23, 42, 0.025);
+            pointer-events: none;
+            z-index: 0;
+            white-space: nowrap;
+            letter-spacing: 6px;
+        }
+
+        /* HEADER */
+        .gov-header {
+            text-align: center;
+            border-bottom: 2px solid #0F172A;
+            padding-bottom: 14px;
+            margin-bottom: 16px;
+            position: relative;
+        }
+
+        .gov-emblem-text {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 2.5px;
+            text-transform: uppercase;
+            color: #0F172A;
+            margin-bottom: 2px;
+        }
+
+        .gov-dept {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: var(--accent-navy);
+            margin-bottom: 8px;
+        }
+
+        .niyamak-brand {
+            display: inline-block;
+            background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 100%);
+            color: #FFFFFF;
+            padding: 5px 22px;
+            border-radius: 6px;
+            font-size: 18px;
+            font-weight: 900;
+            letter-spacing: 4px;
+            margin-bottom: 6px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
+        }
+
+        .doc-title {
+            font-size: 14px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: #0F172A;
+            letter-spacing: 1px;
+            margin-bottom: 3px;
+        }
+
+        .doc-statute {
+            font-size: 9px;
+            font-weight: 600;
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        /* CASE META BAR */
+        .case-bar {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 2px solid var(--border);
-            padding-bottom: 20px;
-            margin-bottom: 30px;
-        }
-
-        .logo-title {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .logo-text {
-            font-size: 24px;
-            font-weight: 700;
-            color: var(--primary);
-            letter-spacing: -0.5px;
-        }
-
-        .doc-meta {
-            text-align: right;
-            font-size: 12px;
-            color: var(--text-muted);
-        }
-
-        .doc-meta span {
-            display: block;
-            margin-bottom: 4px;
-        }
-
-        .section-title {
-            font-size: 16px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: var(--text-muted);
-            margin-top: 40px;
-            margin-bottom: 16px;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 8px;
-        }
-
-        .summary-card {
-            background-color: #F8FAFC;
+            background: var(--surface-2);
             border: 1px solid var(--border);
             border-radius: 8px;
-            padding: 20px;
-            margin-bottom: 30px;
-            display: flex;
-            justify-content: space-between;
+            padding: 10px 14px;
+            margin-bottom: 16px;
+        }
+
+        .case-meta-grid {
+            display: grid;
+            grid-template-columns: auto 1fr auto 1fr;
+            gap: 4px 14px;
+            font-size: 10px;
             align-items: center;
         }
 
-        .badge {
-            padding: 6px 14px;
-            border-radius: 9999px;
-            font-size: 14px;
-            font-weight: 600;
-            text-transform: uppercase;
+        .case-meta-grid .lbl {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            color: var(--accent-navy);
+            font-size: 9.5px;
         }
 
-        .badge.pass { background-color: var(--pass-bg); color: var(--pass-text); }
-        .badge.fail { background-color: var(--fail-bg); color: var(--fail-text); }
-        .badge.warn { background-color: var(--warn-bg); color: var(--warn-text); }
+        .case-meta-grid .val {
+            font-weight: 700;
+            color: #0F172A;
+            font-family: 'JetBrains Mono', monospace;
+        }
 
-        .stat-group {
+        .qr-block {
             display: flex;
             flex-direction: column;
-        }
-
-        .stat-label {
-            font-size: 12px;
-            color: var(--text-muted);
-            text-transform: uppercase;
-        }
-
-        .stat-value {
-            font-size: 18px;
-            font-weight: 600;
-        }
-        
-        .stat-value.red {
-            color: var(--fail-text);
-        }
-
-        .data-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-            margin-bottom: 30px;
-        }
-
-        .data-item {
-            background: #F8FAFC;
-            padding: 16px;
+            align-items: center;
+            gap: 4px;
+            background: #FFFFFF;
+            padding: 6px 8px;
             border-radius: 6px;
             border: 1px solid var(--border);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
         }
 
-        .data-label {
-            font-size: 12px;
+        .qr-block img {
+            width: 72px;
+            height: 72px;
+            display: block;
+        }
+
+        .qr-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 7.5px;
+            font-weight: 800;
+            color: var(--accent-navy);
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        /* VERDICT & SCORE CARDS */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1.4fr 1fr 1.2fr 1fr;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .stat-card {
+            background: var(--surface-1);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 12px;
+            position: relative;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+        }
+
+        .stat-card.status-fail {
+            background: var(--fail-bg);
+            border-color: var(--fail-border);
+            border-left: 4px solid var(--fail);
+        }
+
+        .stat-card.status-pass {
+            background: var(--pass-bg);
+            border-color: var(--pass-border);
+            border-left: 4px solid var(--pass);
+        }
+
+        .stat-card.status-review {
+            background: var(--warn-bg);
+            border-color: var(--warn-border);
+            border-left: 4px solid var(--warn);
+        }
+
+        .stat-card .card-lbl {
+            font-size: 8.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
             color: var(--text-muted);
             margin-bottom: 4px;
-            text-transform: uppercase;
-            font-weight: 500;
         }
 
-        .data-value {
-            font-size: 14px;
-            font-weight: 600;
-            word-break: break-word;
+        .stat-card .card-val {
+            font-size: 17px;
+            font-weight: 900;
+            color: #0F172A;
+            line-height: 1.1;
         }
 
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 10px;
-        }
-
-        th {
-            background-color: #F1F5F9;
+        .stat-card .card-sub {
+            font-size: 8px;
             color: var(--text-muted);
-            font-size: 12px;
-            text-transform: uppercase;
-            text-align: left;
-            padding: 12px;
+            margin-top: 3px;
             font-weight: 600;
         }
 
-        td {
-            padding: 14px 12px;
-            border-bottom: 1px solid var(--border);
-            font-size: 13px;
+        /* SECTION STYLING */
+        .section-block {
+            margin-bottom: 16px;
+            page-break-inside: avoid;
         }
 
-        .violation-row td {
-            vertical-align: top;
-        }
-
-        .severity-high { color: var(--fail-text); font-weight: 600; }
-        .severity-medium { color: var(--warn-text); font-weight: 600; }
-
-        .ai-advisory {
-            margin-top: 30px;
-            background: linear-gradient(135deg, #F0F9FF 0%, #E0F2FE 100%);
-            border-left: 4px solid #38BDF8;
-            padding: 20px;
-            border-radius: 4px 8px 8px 4px;
-        }
-
-        .ai-header {
+        .section-title-bar {
             display: flex;
             align-items: center;
             gap: 8px;
-            font-weight: 600;
-            color: #0369A1;
+            border-bottom: 1.5px solid #0F172A;
+            padding-bottom: 4px;
             margin-bottom: 10px;
         }
 
-        .ai-content {
-            font-size: 13px;
+        .sec-num {
+            background: #0F172A;
+            color: #FFFFFF;
+            font-size: 9px;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .sec-title {
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
             color: #0F172A;
         }
 
-        .footer {
-            margin-top: 50px;
+        /* DECLARATIONS TABLE */
+        .decl-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 9.5px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            overflow: hidden;
+            background: #FFFFFF;
+        }
+
+        .decl-table th {
+            background: var(--surface-alt);
+            color: #0F172A;
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 8.5px;
+            letter-spacing: 0.5px;
+            padding: 6px 10px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .decl-table td {
+            padding: 7px 10px;
+            border-bottom: 1px solid var(--border-light);
+            vertical-align: top;
+        }
+
+        .decl-table tr:nth-child(even) td {
+            background: #FAFAFA;
+        }
+
+        .decl-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .legal-rule-pill {
+            display: inline-block;
+            background: var(--surface-alt);
+            color: var(--accent-navy);
+            border: 1px solid var(--border);
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 8px;
+            font-weight: 700;
+        }
+
+        .decl-val-text {
+            font-weight: 700;
+            color: #0F172A;
+            line-height: 1.35;
+        }
+
+        .decl-status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 2px 7px;
+            border-radius: 12px;
+            font-size: 8px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .decl-status-badge.verified {
+            background: var(--pass-bg);
+            color: var(--pass);
+            border: 1px solid var(--pass-border);
+        }
+
+        .decl-status-badge.missing {
+            background: var(--fail-bg);
+            color: var(--fail);
+            border: 1px solid var(--fail-border);
+        }
+
+        .decl-status-badge.detected {
+            background: #E0F2FE;
+            color: #0369A1;
+            border: 1px solid #BAE6FD;
+        }
+
+        .missing-warning {
+            color: var(--fail);
+            font-weight: 700;
+            font-size: 9px;
+            font-style: italic;
+        }
+
+        /* EVIDENCE GALLERY */
+        .evidence-gallery {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 6px;
+        }
+
+        .evidence-card {
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 8px;
             text-align: center;
-            font-size: 11px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .evidence-img-box {
+            background: #F8FAFC;
+            border: 1px solid var(--border-light);
+            border-radius: 4px;
+            height: 110px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            margin-bottom: 6px;
+        }
+
+        .evidence-img-box img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            border-radius: 2px;
+        }
+
+        .evidence-title {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #0F172A;
+            margin-bottom: 2px;
+            line-height: 1.2;
+        }
+
+        .evidence-meta {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 7.5px;
             color: var(--text-muted);
+            line-height: 1.3;
+        }
+
+        /* VIOLATIONS & COMPLIANCE TABLES */
+        .infraction-card {
+            background: var(--fail-bg);
+            border: 1px solid var(--fail-border);
+            border-left: 4px solid var(--fail);
+            border-radius: 6px;
+            padding: 9px 12px;
+            margin-bottom: 8px;
+            page-break-inside: avoid;
+        }
+
+        .infraction-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .infraction-rule {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            font-weight: 800;
+            color: var(--fail);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .infraction-sev {
+            background: var(--fail);
+            color: #FFFFFF;
+            font-size: 7.5px;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 3px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .infraction-msg {
+            font-size: 10px;
+            font-weight: 600;
+            color: #0F172A;
+            margin-bottom: 6px;
+        }
+
+        .infraction-diff {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            background: #FFFFFF;
+            border: 1px solid var(--fail-border);
+            border-radius: 4px;
+            padding: 6px 8px;
+            font-size: 8.5px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .diff-col.detected {
+            color: var(--fail);
+            font-weight: 700;
+        }
+
+        .diff-col.required {
+            color: var(--pass);
+            font-weight: 700;
+        }
+
+        .diff-col .diff-lbl {
+            color: var(--text-muted);
+            font-weight: 600;
+            font-size: 7.5px;
+            display: block;
+            margin-bottom: 1px;
+            text-transform: uppercase;
+        }
+
+        /* PASSED RULES COMPACT TABLE */
+        .passed-rules-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .passed-rule-item {
+            background: var(--pass-bg);
+            border: 1px solid var(--pass-border);
+            border-left: 3px solid var(--pass);
+            border-radius: 4px;
+            padding: 6px 8px;
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+        }
+
+        .passed-rule-item .icon {
+            color: var(--pass);
+            font-weight: 900;
+            font-size: 11px;
+            line-height: 1;
+        }
+
+        .passed-rule-item .text-wrap {
+            flex: 1;
+        }
+
+        .passed-rule-item .p-name {
+            font-size: 9px;
+            font-weight: 800;
+            color: #0F172A;
+            margin-bottom: 1px;
+        }
+
+        .passed-rule-item .p-obs {
+            font-size: 8px;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* AUDIT TRAIL */
+        .audit-box {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 8px 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 8px;
+            color: #334155;
+            line-height: 1.4;
+        }
+
+        .audit-row {
+            display: flex;
+            gap: 8px;
+            padding: 3px 0;
+            border-bottom: 1px dotted var(--border-light);
+        }
+
+        .audit-row:last-child {
+            border-bottom: none;
+        }
+
+        .audit-ts {
+            color: var(--accent-navy);
+            font-weight: 700;
+            min-width: 110px;
+        }
+
+        .audit-act {
+            color: #0F172A;
+            font-weight: 600;
+            flex: 1;
+        }
+
+        /* STATUTORY NOTICE & SIGNATURE FOOTER */
+        .notice-callout {
+            background: var(--warn-bg);
+            border: 1.5px solid var(--warn-border);
+            border-left: 4px solid var(--warn);
+            border-radius: 6px;
+            padding: 8px 12px;
+            margin-top: 14px;
+            margin-bottom: 16px;
+            font-size: 8.5px;
+            line-height: 1.4;
+            color: #78350F;
+        }
+
+        .notice-callout strong {
+            color: #451A03;
+        }
+
+        .sign-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 16px;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1.5px solid #0F172A;
+            page-break-inside: avoid;
+        }
+
+        .sign-block {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+        }
+
+        .sign-line {
+            border-top: 1px solid #0F172A;
+            width: 100%;
+            margin-bottom: 6px;
+        }
+
+        .sign-name {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #0F172A;
+        }
+
+        .sign-title {
+            font-size: 8px;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .seal-box {
+            border: 1.5px dashed var(--border);
+            border-radius: 6px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 8px;
+            color: var(--text-muted);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            background: #FAFAFA;
+        }
+
+        /* FOOTER BAR */
+        .footer-bar {
+            margin-top: 14px;
+            padding-top: 8px;
             border-top: 1px solid var(--border);
-            padding-top: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 7.5px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-weight: 700;
         }
     </style>
 </head>
 <body>
 
-    <div class="header">
-        <div class="logo-title">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                <line x1="12" y1="22.08" x2="12" y2="12"></line>
-            </svg>
-            <div class="logo-text">PackWise</div>
+    <div class="watermark">NIYAMAK LEGAL EVIDENCE</div>
+
+    <!-- 1. OFFICIAL GOVT HEADER (CENTERED WITH OFFICIAL NIYAMAK LOGO) -->
+    <div class="gov-header">
+        {% if niyamak_logo_data_uri %}
+        <div style="text-align: center; margin-bottom: 8px;">
+            <img src="{{ niyamak_logo_data_uri }}" alt="NIYAMAK Official Emblem & Logo" style="height: 52px; max-width: 340px; object-fit: contain; display: inline-block;">
         </div>
-        <div class="doc-meta">
-            <span><strong>Report ID:</strong> {{ inspection_id }}</span>
-            <span><strong>Date Generated:</strong> {{ date }}</span>
-            <span><strong>Inspector ID:</strong> {{ inspector_id or 'System' }}</span>
+        {% else %}
+        <div class="niyamak-brand">NIYAMAK (नियमक)</div>
+        {% endif %}
+        <div class="gov-emblem-text">GOVERNMENT OF INDIA</div>
+        <div class="gov-dept">MINISTRY OF CONSUMER AFFAIRS, FOOD & PUBLIC DISTRIBUTION • DEPARTMENT OF LEGAL METROLOGY</div>
+        <div class="doc-title">STATUTORY PACKAGED COMMODITY INSPECTION & EVIDENCE SEIZURE MEMORANDUM</div>
+        <div class="doc-statute">Issued under Legal Metrology Act, 2009 (Sections 15, 18, 36 & 37) read with Legal Metrology (Packaged Commodities) Rules, 2011</div>
+    </div>
+
+    <!-- 2. CASE IDENTIFIER & REAL-TIME SEIZURE BAG QR CODE -->
+    <div class="case-bar">
+        <div class="case-meta-grid">
+            <span class="lbl">MEMO / CASE ID:</span>
+            <span class="val">PRM-{{ inspection_id|upper }}</span>
+            
+            <span class="lbl">DATE & TIME:</span>
+            <span class="val">{{ date }}</span>
+            
+            <span class="lbl">INSPECTING OFFICER:</span>
+            <span class="val">{{ inspector_name }} ({{ inspector_id }})</span>
+            
+            <span class="lbl">RULE PACK VERSION:</span>
+            <span class="val">{{ rule_pack_version }}</span>
+            
+            <span class="lbl">SEIZURE BAG HASH:</span>
+            <span class="val">{{ seizure_hash }}</span>
+            
+            <span class="lbl">INSPECTION PREMISES:</span>
+            <span class="val">{{ premises }}</span>
+        </div>
+
+        <div class="qr-block">
+            {% if qr_code_base64 %}
+            <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="Digital Seizure Bag QR Code">
+            {% endif %}
+            <span class="qr-label">SCAN FOR SEIZURE BAG</span>
         </div>
     </div>
 
-    <div class="summary-card">
-        <div class="stat-group">
-            <div class="stat-label">Final Compliance Status</div>
-            {% if compliance_status == 'PASS' %}
-            <div class="badge pass" style="margin-top: 6px;">COMPLIANT</div>
-            {% elif compliance_status == 'FAIL' %}
-            <div class="badge fail" style="margin-top: 6px;">NON-COMPLIANT</div>
+    <!-- 3. VERDICT & PENALTY SUMMARY STATS -->
+    <div class="stats-grid">
+        <div class="stat-card {% if compliance_status == 'PASS' or compliance_status == 'COMPLIANT' %}status-pass{% elif compliance_status == 'FAIL' or compliance_status == 'NON-COMPLIANT' or compliance_status == 'non_compliant' %}status-fail{% else %}status-review{% endif %}">
+            <div class="card-lbl">STATUTORY VERDICT</div>
+            <div class="card-val" style="{% if compliance_status == 'PASS' or compliance_status == 'COMPLIANT' %}color: var(--pass);{% else %}color: var(--fail);{% endif %}">
+                {% if compliance_status == 'PASS' or compliance_status == 'COMPLIANT' %}COMPLIANT{% elif compliance_status == 'FAIL' or compliance_status == 'NON-COMPLIANT' or compliance_status == 'non_compliant' %}NON-COMPLIANT{% else %}NEEDS REVIEW{% endif %}
+            </div>
+            <div class="card-sub">Legally enforceable finding</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="card-lbl">COMPLIANCE INDEX</div>
+            <div class="card-val">{{ score }}<span style="font-size: 11px; color: var(--text-muted); font-weight: 600;">/100</span></div>
+            <div class="card-sub">{{ passed_rules|length }} Passed / {{ violations|length }} Infractions</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="card-lbl">PENALTY EXPOSURE</div>
+            <div class="card-val" style="{% if penalty > 0 %}color: var(--fail);{% endif %}">
+                ₹ {{ "{:,.0f}".format(penalty) }}
+            </div>
+            <div class="card-sub">Under Sec 36(1) LM Act, 2009</div>
+        </div>
+
+        <div class="stat-card">
+            <div class="card-lbl">EXAMINED EVIDENCE</div>
+            <div class="card-val">{{ images|length }} <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;">PANELS</span></div>
+            <div class="card-sub">Cryptographically hashed</div>
+        </div>
+    </div>
+
+    <!-- 4. MANDATORY STATUTORY DECLARATIONS MATRIX -->
+    <div class="section-block">
+        <div class="section-title-bar">
+            <span class="sec-num">01</span>
+            <span class="sec-title">MANDATORY STATUTORY DECLARATIONS (RULE 6 LMPC RULES, 2011)</span>
+        </div>
+
+        <table class="decl-table">
+            <thead>
+                <tr>
+                    <th style="width: 28%;">Statutory Requirement</th>
+                    <th style="width: 14%;">LMPC Rule</th>
+                    <th style="width: 44%;">Observed Package Declaration</th>
+                    <th style="width: 14%; text-align: center;">Legal Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in declarations %}
+                <tr>
+                    <td><strong>{{ item.name }}</strong></td>
+                    <td><span class="legal-rule-pill">{{ item.rule_ref }}</span></td>
+                    <td>
+                        {% if item.is_present and item.value %}
+                        <div class="decl-val-text">{{ item.value }}</div>
+                        {% else %}
+                        <div class="missing-warning">Presumed Missing / Not Visible on Scanned Panel (Rule 6 Infraction)</div>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center;">
+                        {% if item.is_present and item.value %}
+                        <span class="decl-status-badge verified">VERIFIED</span>
+                        {% else %}
+                        <span class="decl-status-badge missing">MISSING</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 5. EVIDENCE EXHIBIT VAULT (IMAGES) -->
+    {% if images and images|length > 0 %}
+    <div class="section-block">
+        <div class="section-title-bar">
+            <span class="sec-num">02</span>
+            <span class="sec-title">DIGITAL SEIZURE BAG EXHIBITS & PHYSICAL PACKAGE EVIDENCE</span>
+        </div>
+
+        <div class="evidence-gallery">
+            {% for img in images %}
+            <div class="evidence-card">
+                <div class="evidence-img-box">
+                    <img src="{{ img.data_uri }}" alt="Evidence Exhibit">
+                </div>
+                <div class="evidence-title">{{ img.label }}</div>
+                <div class="evidence-meta">
+                    EXHIBIT: {{ img.code }}<br>
+                    SHA-256: {{ img.sha256[:16] }}...
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 6. STATUTORY INFRACTIONS & VIOLATIONS -->
+    <div class="section-block">
+        <div class="section-title-bar">
+            <span class="sec-num">03</span>
+            <span class="sec-title">STATUTORY INFRACTIONS & DISCREPANCY ANALYSIS (FAILURES)</span>
+        </div>
+
+        {% if violations and violations|length > 0 %}
+            {% for v in violations %}
+            <div class="infraction-card">
+                <div class="infraction-header">
+                    <div class="infraction-rule">
+                        <span>⚠</span> {{ v.rule_name or v.title or 'Statutory Infraction' }} ({{ v.rule_ref or v.rule_id }})
+                    </div>
+                    <span class="infraction-sev">{{ v.severity or 'CRITICAL' }}</span>
+                </div>
+                <div class="infraction-msg">{{ v.message }}</div>
+                
+                {% if v.detected_value or v.expected_requirement %}
+                <div class="infraction-diff">
+                    <div class="diff-col detected">
+                        <span class="diff-lbl">Observed On Package:</span>
+                        {{ v.detected_value or 'Non-compliant or absent text' }}
+                    </div>
+                    <div class="diff-col required">
+                        <span class="diff-lbl">Statutory Legal Requirement:</span>
+                        {{ v.expected_requirement or 'Mandatory disclosure as prescribed under LMPC 2011' }}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        {% else %}
+            <div style="background: var(--pass-bg); border: 1px solid var(--pass-border); border-radius: 6px; padding: 14px; text-align: center;">
+                <div style="color: var(--pass); font-weight: 800; font-size: 13px;">ZERO STATUTORY INFRACTIONS DETECTED</div>
+                <div style="color: var(--text-muted); font-size: 9.5px; margin-top: 2px;">The examined package conforms to all tested requirements under Legal Metrology (Packaged Commodities) Rules, 2011.</div>
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- 7. VERIFIED COMPLIANT DECLARATIONS (PASS) -->
+    {% if passed_rules and passed_rules|length > 0 %}
+    <div class="section-block">
+        <div class="section-title-bar">
+            <span class="sec-num">04</span>
+            <span class="sec-title">VERIFIED COMPLIANT DECLARATIONS (PASS)</span>
+        </div>
+
+        <div class="passed-rules-grid">
+            {% for r in passed_rules %}
+            <div class="passed-rule-item">
+                <span class="icon">✓</span>
+                <div class="text-wrap">
+                    <div class="p-name">{{ r.rule_name or r.title or r.rule_id }}</div>
+                    <div class="p-obs">{{ r.message or 'Requirement fulfilled as per statutory guidelines' }}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 8. SECTION 37 AUDIT TRAIL & AI TELEMETRY -->
+    <div class="section-block">
+        <div class="section-title-bar">
+            <span class="sec-num">05</span>
+            <span class="sec-title">SECTION 37 STATUTORY AUDIT LEDGER & AI RECONCILIATION</span>
+        </div>
+
+        <div class="audit-box">
+            {% if full_audit_trail and full_audit_trail|length > 0 %}
+                {% for a in full_audit_trail[:4] %}
+                <div class="audit-row">
+                    <span class="audit-ts">{{ a.evaluated_as_of_date or a.timestamp or date }}</span>
+                    <span class="audit-act"><strong>[{{ a.actor or 'INSPECTOR' }}]</strong> {{ a.reasoning or a.message or a.legal_provision }} (Status: {{ a.outcome or 'LOGGED' }})</span>
+                </div>
+                {% endfor %}
             {% else %}
-            <div class="badge warn" style="margin-top: 6px;">{{ compliance_status }}</div>
+                <div class="audit-row">
+                    <span class="audit-ts">{{ date }}</span>
+                    <span class="audit-act">Deterministic LMPC rule engine execution completed with SHA-256 evidence reconciliation.</span>
+                </div>
+            {% endif %}
+            {% if ai_verification %}
+                <div class="audit-row" style="background: #F0FDF4;">
+                    <span class="audit-ts">AI TELEMETRY</span>
+                    <span class="audit-act"><strong>[{{ ai_verification.status }}]</strong> {{ ai_verification.message }}</span>
+                </div>
             {% endif %}
         </div>
-        
-        <div class="stat-group">
-            <div class="stat-label">Compliance Score</div>
-            <div class="stat-value">{{ score }}%</div>
+    </div>
+
+    <!-- 9. STATUTORY SHOW CAUSE NOTICE & AI/OCR ADVISORY DISCLAIMER -->
+    <div class="notice-callout">
+        <strong>STATUTORY NOTICE UNDER SECTION 36/38 OF LEGAL METROLOGY ACT, 2009:</strong><br>
+        Take notice that the manufacturer/packer/importer/retailer identified herein is required to show cause within <strong>fifteen (15) days</strong> of receipt of this notice why legal proceedings and statutory penalty compounding should not be initiated under the provisions of the Legal Metrology Act, 2009.
+    </div>
+
+    <div style="background: #F8FAFC; border: 1px solid var(--border); border-left: 3.5px solid var(--accent-navy); border-radius: 6px; padding: 7px 10px; margin-bottom: 12px; font-size: 8px; line-height: 1.35; color: #475569;">
+        <strong>AUTOMATED COMPLIANCE & OCR ADVISORY DISCLAIMER:</strong><br>
+        This preliminary inspection memorandum was generated by automated Optical Character Recognition (OCR), computer vision, and deterministic Legal Metrology intelligence engines. <strong>This document serves as an evidentiary advisory brief and is not a final penalty order.</strong> An authorized Legal Metrology Officer (LMO) must physically inspect the physical package, conduct certified metrological measurements, and corroborate all on-field statutory declarations prior to final compounding or formal judicial prosecution under the Legal Metrology Act, 2009.
+    </div>
+
+    <!-- 10. SIGNATURES & OFFICIAL SEALS -->
+    <div class="sign-grid">
+        <div class="sign-block">
+            <div class="sign-line"></div>
+            <div class="sign-name">Officer {{ inspector_name or inspector_id or 'LMO-FIELD' }}</div>
+            <div class="sign-title">Legal Metrology Officer / Inspector</div>
+            <div class="sign-title">Badge ID: {{ inspector_id or 'LM-CENTRAL-01' }}</div>
         </div>
-        
-        <div class="stat-group">
-            <div class="stat-label">Penalty Exposure</div>
-            <div class="stat-value {% if penalty > 0 %}red{% endif %}">₹ {{ "{:,.2f}".format(penalty) }}</div>
+
+        <div class="sign-block">
+            <div class="sign-line"></div>
+            <div class="sign-name">Premises Representative</div>
+            <div class="sign-title">Trader / Manufacturer / Witness</div>
+            <div class="sign-title">Signature & Date</div>
+        </div>
+
+        <div class="seal-box">
+            OFFICIAL SEAL / STAMP
         </div>
     </div>
 
-    <div class="section-title">Extracted Product Data</div>
-    <div class="data-grid">
-        <div class="data-item">
-            <div class="data-label">Brand Name</div>
-            <div class="data-value">{{ product.brand_name or 'N/A' }}</div>
-        </div>
-        <div class="data-item">
-            <div class="data-label">Product Name</div>
-            <div class="data-value">{{ product.product_name or 'N/A' }}</div>
-        </div>
-        <div class="data-item">
-            <div class="data-label">Net Quantity</div>
-            <div class="data-value">{{ product.net_quantity or 'N/A' }}</div>
-        </div>
-        <div class="data-item">
-            <div class="data-label">MRP</div>
-            <div class="data-value">{{ product.mrp or 'N/A' }}</div>
-        </div>
-        <div class="data-item">
-            <div class="data-label">FSSAI License</div>
-            <div class="data-value">{{ product.fssai_license_number or 'N/A' }}</div>
-        </div>
-        <div class="data-item">
-            <div class="data-label">Customer Care</div>
-            <div class="data-value">{{ product.customer_care_details or 'N/A' }}</div>
-        </div>
-    </div>
-    
-    <div style="background: #F8FAFC; padding: 16px; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 30px;">
-        <div class="data-label">Manufacturer Details</div>
-        <div class="data-value">{{ product.manufacturer_details or 'N/A' }}</div>
-    </div>
-
-    <div class="section-title">Violation Breakdown</div>
-    {% if violations and violations|length > 0 %}
-    <table>
-        <thead>
-            <tr>
-                <th style="width: 25%">Rule</th>
-                <th style="width: 10%">Severity</th>
-                <th style="width: 65%">Details</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for v in violations %}
-            <tr class="violation-row">
-                <td><strong>{{ v.rule_name }}</strong></td>
-                <td>
-                    {% if v.severity == 'HIGH' %}
-                    <span class="severity-high">HIGH</span>
-                    {% else %}
-                    <span class="severity-medium">{{ v.severity }}</span>
-                    {% endif %}
-                </td>
-                <td>
-                    <div style="margin-bottom: 6px; color: var(--fail-text);">{{ v.message }}</div>
-                    {% if v.detected_value %}
-                    <div style="font-size: 12px; color: var(--text-muted);"><strong>Detected:</strong> {{ v.detected_value }}</div>
-                    {% endif %}
-                    {% if v.expected_requirement %}
-                    <div style="font-size: 12px; color: var(--text-muted);"><strong>Expected:</strong> {{ v.expected_requirement }}</div>
-                    {% endif %}
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% else %}
-    <div style="padding: 20px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-muted);">
-        No violations detected. Product complies with evaluated Legal Metrology rules.
-    </div>
-    {% endif %}
-
-    {% if ai_verification %}
-    <div class="ai-advisory">
-        <div class="ai-header">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
-            </svg>
-            Multimodal AI Advisory (Gemini Vision)
-        </div>
-        <div class="ai-content">
-            <strong>Status:</strong> {{ ai_verification.status }}<br><br>
-            {{ ai_verification.message }}
-        </div>
-    </div>
-    {% endif %}
-
-    <div class="footer">
-        Generated by PackWise AI Engine &bull; Legal Metrology Packaged Commodities Automation<br>
-        This is an automated report and should be verified by the issuing officer.
+    <!-- 11. FOOTER BAR -->
+    <div class="footer-bar">
+        <span>&ldquo;FUTURE&rdquo; &mdash; NIYAMAK LEGAL METROLOGY ENFORCEMENT PLATFORM &copy; 2026 &bull; GOVT. OF INDIA</span>
+        <span>DIGITAL EVIDENCE VAULT: PRM-{{ inspection_id|upper }}</span>
     </div>
 
 </body>

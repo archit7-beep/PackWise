@@ -80,10 +80,19 @@ export default function HeroLanding() {
     setFileName(files.length > 1 ? `${files.length} files selected` : files[0].name);
     try {
       const data = await api.uploadInspection(files);
+      if (typeof window !== "undefined" && data?.id) {
+        localStorage.setItem("latestInspectionId", data.id);
+      }
       setTimeout(() => router.push(`/dashboard?id=${data.id}`), 600);
-    } catch (err) {
-      console.error("Upload error", err);
+    } catch (err: any) {
+      console.error("Upload error:", err);
+      const message = err?.message || "Failed to upload and scan images. Please try again.";
+      setToast({ show: true, message });
+      setTimeout(() => setToast(prev => ({ ...prev, show: false })), 7000);
       setFileName(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 
@@ -148,7 +157,7 @@ export default function HeroLanding() {
           marginBottom: 20,
         }}
       >
-        LMPC & FSSAI Compliance Engine
+        Legal Metrology Compliance Engine
       </motion.p>
 
       {/* Main heading */}
@@ -185,8 +194,8 @@ export default function HeroLanding() {
           lineHeight: 1.6,
         }}
       >
-        Upload a product image and get instant FSSAI compliance, nutrition
-        analysis, and sustainability scoring — in under 2 seconds.
+        Upload a packaged commodity image and get instant Legal Metrology (LMPC) compliance,
+        mandatory declaration analysis, and validation — in under 2 seconds.
       </motion.p>
 
       {/* ──────────── CURSOR-REACTIVE UPLOAD BOX ──────────── */}
