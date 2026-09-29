@@ -1,10 +1,14 @@
-import os
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from groq import Groq
+try:
+    from groq import Groq
+except ImportError:
+    Groq = None
+
 
 from app.core.config import settings
 from app.core.logging import logger
+
 
 router = APIRouter()
 

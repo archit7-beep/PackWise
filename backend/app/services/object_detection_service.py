@@ -3,6 +3,7 @@ import uuid
 from typing import List
 from PIL import Image
 from app.core.logging import logger
+from app.core.device import device_manager
 
 try:
     from ultralytics import YOLO
@@ -12,11 +13,15 @@ except ImportError:
 class ObjectDetectionService:
     def __init__(self):
         self.model = None
+        self.device = device_manager.get_device()
+        self.use_fp16 = device_manager.cuda_available
+
         if YOLO is not None:
-            # We use YOLOv8 nano for ultra-fast inference
             try:
-                self.model = YOLO("yolov8n.pt")
-                logger.info("YOLOv8n object detection model loaded successfully.")
+                # Load YOLOv8 nano model on target device
+                model_path = "yolov8n.pt" if os.path.exists("yolov8n.pt") else "yolov8n.pt"
+                self.model = YOLO(model_path)
+                logger.info(f"YOLOv8n object detection model loaded successfully on device: {self.device} (FP16={self.use_fp16}).")
             except Exception as e:
                 logger.error(f"Failed to load YOLO model: {e}")
 
@@ -31,7 +36,14 @@ class ObjectDetectionService:
             return [image_path]
 
         try:
-            results = self.model(image_path, conf=0.15)
+            # Run inference with hardware acceleration
+            results = self.model(
+                image_path, 
+                conf=0.15, 
+                device=self.device,
+                half=self.use_fp16,
+                verbose=False
+            )
             
             # Extract bounding boxes and class IDs
             boxes_data = results[0].boxes

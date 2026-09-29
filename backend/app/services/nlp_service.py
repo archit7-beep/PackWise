@@ -527,8 +527,15 @@ class NLPService:
             from gliner import GLiNER
             # Load model only once
             if not hasattr(self, 'gliner_model'):
-                logger.info("Loading GLiNER model (urchade/gliner_small-v2.1)...")
-                self.gliner_model = GLiNER.from_pretrained("urchade/gliner_small-v2.1", local_files_only=True)
+                from app.core.device import device_manager
+                dev = device_manager.get_device()
+                logger.info(f"Loading GLiNER model (urchade/gliner_small-v2.1) on {dev}...")
+                try:
+                    self.gliner_model = GLiNER.from_pretrained("urchade/gliner_small-v2.1", local_files_only=True).to(dev)
+                except Exception:
+                    # Fallback to standard load if local files only fails or device transfer has an issue
+                    self.gliner_model = GLiNER.from_pretrained("urchade/gliner_small-v2.1").to(dev)
+
             
             clean_text = re.sub(r'\s+', ' ', full_text).strip()
             labels = ["Brand Name", "Manufacturer Name", "Packer Name", "Importer Name", "Address", "Customer Care Email", "Customer Care Phone", "Country of Origin"]

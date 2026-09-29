@@ -19,12 +19,13 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.core.exceptions import PackWiseException
 from app.core.logging import logger
+from app.core.device import device_manager
 from app.services.image_preprocessor import preprocess_image
 
 _paddleocr_reader = None
 
 def _get_reader():
-    """Lazily initialises and returns the PaddleOCR Reader singleton."""
+    """Lazily initialises and returns the PaddleOCR Reader singleton with dynamic GPU acceleration."""
     global _paddleocr_reader
     if _paddleocr_reader is None:
         try:
@@ -32,7 +33,7 @@ def _get_reader():
             import torch
             import paddle
             try:
-                # Fix for PaddlePaddle 3.3.0 on Windows crashing with ConvertPirAttribute2RuntimeAttribute
+                # Fix for PaddlePaddle on Windows/Linux pir api
                 paddle.framework.set_flags({'FLAGS_enable_pir_api': 0})
                 paddle.enable_static()
             except Exception:
@@ -43,6 +44,15 @@ def _get_reader():
             
             from paddleocr import PaddleOCR
             
+            use_gpu = False
+            try:
+                if device_manager.cuda_available and hasattr(paddle, 'device') and paddle.device.is_compiled_with_cuda():
+                    paddle.device.set_device('gpu')
+                    use_gpu = True
+                    logger.info("⚡ PaddleOCR GPU backend enabled with CUDA.")
+            except Exception as e:
+                logger.debug(f"Paddle GPU auto-check note: {e}")
+
             logger.info("Initialising PaddleOCR Reader (first call)...")
             _paddleocr_reader = PaddleOCR(
                 use_textline_orientation=True, 
@@ -51,7 +61,8 @@ def _get_reader():
                 det_limit_type='max',
                 lang='en', 
                 ocr_version='PP-OCRv3',
-                enable_mkldnn=False
+                enable_mkldnn=False,
+                use_gpu=use_gpu
             )
             logger.info("PaddleOCR initialized successfully.")
         except ImportError:

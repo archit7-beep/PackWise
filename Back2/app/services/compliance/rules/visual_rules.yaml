@@ -1,0 +1,136 @@
+# Section 27 (PackWise_V2 spec) — Visual Compliance Rules.
+#
+# IMPORTANT: this file defines the LEGAL JUDGMENT layer only. It does not
+# measure pixels, detect glare, or locate panels -- that's the CV/image
+# pipeline's job. Until that pipeline populates the fields these rules
+# read (mrp_height_px, visibility_issues, declared_panel), every one of
+# these rules correctly reports evidence_insufficient -- never a fabricated
+# pass or fail. See RESEARCH_REFERENCE.md and validator.py's
+# VISUAL_VALIDATORS docstring for the full reasoning.
+
+- id: LMPC-R9-3-LETTERHEIGHT
+  rule_ref: "Rule 9(3) / Table I"
+  title: "Minimum letter height for MRP and net quantity"
+  category: visual
+  description: >
+    Letters/numerals for MRP and net quantity must be at least 1mm tall
+    (2mm if blown/molded/embossed on the container), per Table I. Pixel
+    height alone cannot verify real-world mm without a calibrated
+    reference scale (e.g. barcode width), so this rule flags for manual
+    review rather than asserting a definitive pass/fail.
+  default_severity: minor
+  applies_to_categories: ["all"]
+  effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
+  validation_type: "schedule_ii_font_height_check"
+  field: "mrp_height_mm"
+  fix_example: "Verify MRP and net quantity print at minimum 1mm height (2mm if embossed) per Table I"
+  penalty_tiers:
+    first_offence_max: 5000
+    basis: "Rule 9(3), enforcement typically via corrective notice"
+  test_cases:
+    - name: "no height data at all -> evidence_insufficient"
+      fields: {}
+      expect_status: evidence_insufficient
+    - name: "pixel height present but uncalibrated -> still evidence_insufficient"
+      fields: {mrp_height_px: 42}
+      expect_status: evidence_insufficient
+
+- id: LMPC-R9-VISIBILITY
+  rule_ref: "Rule 9(1)"
+  title: "Declaration must be free of occlusion, fold, glare, damage, or cropping"
+  category: visual
+  description: >
+    A legally required declaration must be legible under normal purchase
+    conditions. If the image pipeline detects the declaration's region is
+    occluded, folded, glared-over, low-contrast, damaged, or cropped out
+    of frame, the declaration cannot be considered verified as compliant
+    even if OCR partially reads it.
+  default_severity: major
+  applies_to_categories: ["all"]
+  effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
+  validation_type: "visibility_flags_check"
+  field: "visibility_issues"
+  fix_example: "Re-photograph the declaration clearly, avoiding glare, folds, or obstruction"
+  penalty_tiers:
+    first_offence_max: 10000
+    basis: "Rule 9(1)"
+  test_cases:
+    - name: "no visibility data provided -> evidence_insufficient"
+      fields: {}
+      expect_status: evidence_insufficient
+    - name: "glare detected -> fail"
+      fields: {visibility_issues: ["glare"]}
+      expect_status: fail
+    - name: "no issues detected -> pass"
+      fields: {visibility_issues: []}
+      expect_status: pass
+
+- id: LMPC-R9-1-PLACEMENT
+  rule_ref: "Rule 9(1)"
+  title: "Declaration must appear on the principal display panel"
+  category: visual
+  description: >
+    Rule 9(1) requires mandatory declarations to appear on the package's
+    principal display panel, not buried on a side or bottom surface a
+    consumer wouldn't normally see at point of purchase.
+  default_severity: major
+  applies_to_categories: ["all"]
+  effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
+  validation_type: "placement_check"
+  field: "declared_panel"
+  params:
+    required_panels: ["principal_display_panel", "front"]
+  fix_example: "Move the declaration to the principal display panel (the panel most visible at retail display)"
+  penalty_tiers:
+    first_offence_max: 10000
+    basis: "Rule 9(1)"
+  test_cases:
+    - name: "no panel data -> evidence_insufficient"
+      fields: {}
+      expect_status: evidence_insufficient
+    - name: "on a non-required panel -> fail"
+      fields: {declared_panel: "bottom"}
+      expect_status: fail
+    - name: "on the principal display panel -> pass"
+      fields: {declared_panel: "principal_display_panel"}
+      expect_status: pass
+
+- id: LMPC-R9-CONTRAST
+  rule_ref: "Rule 9"
+  title: "MRP and net quantity printed in a conspicuously contrasting colour"
+  category: visual
+  description: >
+    MRP and net quantity must be printed, painted, or inscribed in a
+    colour that conspicuously contrasts with the package background.
+    Legal Metrology does NOT codify a specific numeric contrast ratio
+    (unlike letter height, which has an exact 1mm/2mm figure) --
+    "conspicuous" is a qualitative standard. So even with a real measured
+    contrast ratio, this rule never returns a confident automatic 'fail'
+    -- only 'pass' (clearly fine) or 'needs_review' (a human judgment
+    call), consistent with not inventing legal precision the statute
+    itself doesn't specify.
+  default_severity: minor
+  applies_to_categories: ["all"]
+  effective_from: "2011-03-01"
+  source_document: "Legal Metrology (Packaged Commodities) Rules, 2011"
+  validation_type: "contrast_check"
+  field: "contrast_ratio"
+  params:
+    reference_contrast_threshold: 3.0
+  fix_example: "Print MRP and net quantity in a colour that clearly contrasts with the package background"
+  penalty_tiers:
+    first_offence_max: 5000
+    basis: "Rule 9, typically enforced via corrective notice rather than direct prosecution"
+  test_cases:
+    - name: "no contrast data -> evidence_insufficient"
+      fields: {}
+      expect_status: evidence_insufficient
+    - name: "high contrast -> pass"
+      fields: {contrast_ratio: 6.5}
+      expect_status: pass
+    - name: "low contrast -> needs_review, not a confident fail"
+      fields: {contrast_ratio: 1.2}
+      expect_status: needs_review

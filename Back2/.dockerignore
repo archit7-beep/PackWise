@@ -1,0 +1,25 @@
+# Environments
+.env
+.env.*
+.venv
+venv/
+ENV/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Temporary files
+*.pdf
+uploads/
+data/raw/*
+*.log
+.DS_Store
+.idea/
+.vscode/
