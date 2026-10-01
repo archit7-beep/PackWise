@@ -1,5 +1,4 @@
 import json
-import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,6 +8,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "production"
     DEBUG: bool = False
     FRONTEND_ORIGINS: str = "[\"*\"]"
+    FRONTEND_URL: str = "https://packwise5.netlify.app"
     
     # Hardware & GPU Acceleration
     USE_GPU: bool = True

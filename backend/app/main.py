@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api.router import api_router
 from app.core.config import settings
@@ -18,6 +19,20 @@ async def lifespan(app: FastAPI):
     setup_logging(debug=settings.DEBUG)
     logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION} [{settings.ENVIRONMENT}]...")
     
+    # Auto-initialize database tables
+    try:
+        from app.database.connection import engine, Base
+        import app.database.models
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        logger.info("Database tables verified and initialized.")
+    except Exception as e:
+        logger.warning(f"Database auto-init warning: {e}")
+
+    # Ensure required directories exist
+    os.makedirs("uploads", exist_ok=True)
+    os.makedirs("data/raw", exist_ok=True)
+
     # Log hardware acceleration diagnostics
     diag = device_manager.get_diagnostics()
     if diag["gpu_accelerated"]:
@@ -47,13 +62,16 @@ def create_application() -> FastAPI:
         lifespan=lifespan
     )
 
+    # Support reverse proxy headers (Lightning AI, Cloudflare, Netlify)
+    application.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
+
     # Add Request ID Middleware (Executes early)
     application.add_middleware(RequestIDMiddleware)
 
     # Set all CORS enabled origins
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.frontend_origins_list,
+        allow_origins=["*"],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -77,8 +95,20 @@ def create_application() -> FastAPI:
     # Include routers
     application.include_router(api_router, prefix="/api/v1")
     
-    # Mount static files for uploads
+    # Mount static files & dedicated file stream route for uploads
     os.makedirs("uploads", exist_ok=True)
+
+    from fastapi.responses import FileResponse
+    from fastapi import HTTPException
+
+    @application.get("/uploads/{filename:path}", tags=["Media"])
+    async def serve_upload(filename: str):
+        # Normalize and prevent directory traversal
+        safe_path = os.path.normpath(os.path.join("uploads", filename))
+        if not safe_path.startswith("uploads") or not os.path.exists(safe_path):
+            raise HTTPException(status_code=404, detail="Image not found")
+        return FileResponse(safe_path)
+
     application.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
     return application

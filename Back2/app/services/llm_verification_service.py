@@ -176,6 +176,7 @@ class LLMVerificationService:
 
         candidate_models = [
             "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
             "gemini-3.5-flash",
         ]
 
@@ -358,6 +359,7 @@ class LLMVerificationService:
 
         candidate_models = [
             "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
             "gemini-3.5-flash",
         ]
 

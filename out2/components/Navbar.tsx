@@ -44,9 +44,9 @@ export default function Navbar() {
     displayEmail = "supervisor@packwise.com";
     displayInitials = "SU";
   } else if (userRole === "inspector" || userRole === "officer") {
-    displayName = "Field Officer";
+    displayName = "Officer A. K. Sharma";
     displayEmail = "officer@packwise.com";
-    displayInitials = "FO";
+    displayInitials = "AKS";
   }
 
   const toggleTheme = () => {

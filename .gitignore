@@ -77,3 +77,6 @@ tree.txt
 tree_utf8.txt
 Future Dev.txt
 prompt.txt
+local.properties
+android/local.properties
+android/gradle/gradle-daemon-jvm.properties

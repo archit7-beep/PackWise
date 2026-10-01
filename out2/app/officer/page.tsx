@@ -6,7 +6,7 @@ import {
   Activity, MapPin, Search, ChevronRight, 
   CheckCircle, Zap, Target, FileText, BarChart2
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, getMediaUrl } from "@/lib/api";
 
 // --- ADVANCED MOCK DATA ---
 const LIVE_FEED = [
@@ -74,7 +74,7 @@ export default function CommandOperationsCenter() {
             ocrRead: detStr || "Unreadable",
             requirement: f.compliance_result?.violations?.[0]?.message || "Manual review required",
             history: "Pending backend history",
-            imageSim: f.images?.[0]?.storage_path ? `url(${(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + f.images[0].storage_path}) center/cover` : "linear-gradient(145deg, #1f1f1e, #141413)"
+            imageSim: f.images?.[0]?.storage_path ? `url(${getMediaUrl(f.images[0].storage_path)}) center/cover` : "linear-gradient(145deg, #1f1f1e, #141413)"
           };
         }));
     }).catch(err => console.log("Falling back to mock escalations", err));

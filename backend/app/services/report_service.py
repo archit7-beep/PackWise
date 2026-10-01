@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 
 from app.database.models import Inspection
 from app.core.logging import logger
+from app.core.config import settings
 
 # Set up Jinja2 environment pointing to the templates directory
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -251,25 +252,26 @@ async def generate_compliance_pdf(inspection: Inspection) -> str:
         cr = inspection.compliance_result
         compliance_status = cr.verdict or "PENDING"
         score = int(cr.score or (100 if compliance_status.upper() in ["PASS", "COMPLIANT"] else 70))
-        penalty = cr.total_penalty_exposure_inr or (25000 if compliance_status.upper() in ["FAIL", "NON_COMPLIANT", "NON-COMPLIANT"] else 0)
-        rule_pack_version = cr.rule_pack_version or rule_pack_version
+        penalty = getattr(cr, "total_penalty_exposure_inr", None) or (25000 if compliance_status.upper() in ["FAIL", "NON_COMPLIANT", "NON-COMPLIANT"] else 0)
+        rule_pack_version = getattr(cr, "rule_pack_version", None) or rule_pack_version
         
         # Violations
-        for v in (cr.violations or []):
+        for v in (getattr(cr, "violations", None) or []):
             violations.append({
-                "rule_id": v.rule_id,
-                "rule_ref": v.rule_ref or v.rule_id,
-                "rule_name": v.title or v.rule_id,
-                "title": v.title,
-                "severity": v.severity or "HIGH",
-                "message": v.message,
-                "detected_value": v.evidence.get("detected_value") if isinstance(v.evidence, dict) else str(v.evidence or ""),
-                "expected_requirement": v.legal_basis or v.suggested_fix or "Statutory declaration required as per LMPC 2011"
+                "rule_id": getattr(v, "rule_id", "LMPC-VIOLATION"),
+                "rule_ref": getattr(v, "rule_ref", None) or getattr(v, "rule_id", "LMPC Rule"),
+                "rule_name": getattr(v, "title", None) or getattr(v, "rule_id", "Rule Violation"),
+                "title": getattr(v, "title", None),
+                "severity": getattr(v, "severity", "HIGH"),
+                "message": getattr(v, "message", ""),
+                "detected_value": (v.evidence.get("detected_value") if isinstance(getattr(v, "evidence", None), dict) else str(getattr(v, "evidence", "") or "")),
+                "expected_requirement": getattr(v, "legal_basis", None) or getattr(v, "suggested_fix", None) or "Statutory declaration required as per LMPC 2011"
             })
             
         # If no ORM violations found but violations_json exists
-        if not violations and cr.violations_json:
-            for v_item in cr.violations_json:
+        v_json = getattr(cr, "violations_json", None)
+        if not violations and v_json:
+            for v_item in v_json:
                 if isinstance(v_item, dict):
                     violations.append({
                         "rule_id": v_item.get("rule_id", "LMPC-VIOLATION"),
@@ -283,7 +285,7 @@ async def generate_compliance_pdf(inspection: Inspection) -> str:
                     })
                     
         # Passed checks
-        for p in (cr.passed_checks or []):
+        for p in (getattr(cr, "passed_checks", None) or []):
             if isinstance(p, dict):
                 passed_rules.append({
                     "rule_id": p.get("rule_id", "LMPC-PASS"),
@@ -309,12 +311,13 @@ async def generate_compliance_pdf(inspection: Inspection) -> str:
                 passed_rules.append({"rule_id": "LMPC-R6-1F", "rule_name": "Rule 6(1)(f) - Consumer Care Helpline", "message": f"Consumer contact ({consumer_care}) clearly provided."})
                 
         # Audit Trail
-        full_audit_trail = list(cr.full_audit_trail or [])
+        full_audit_trail = list(getattr(cr, "full_audit_trail", None) or [])
         
-        if cr.llm_verification_status:
+        llm_stat = getattr(cr, "llm_verification_status", None)
+        if llm_stat:
             ai_verification = {
-                "status": cr.llm_verification_status,
-                "message": cr.llm_verification_message or "Multimodal AI cross-verified deterministic observations."
+                "status": llm_stat,
+                "message": getattr(cr, "llm_verification_message", None) or "Multimodal AI cross-verified deterministic observations."
             }
 
     # 4. Images & Exhibits
@@ -339,7 +342,8 @@ async def generate_compliance_pdf(inspection: Inspection) -> str:
             })
 
     # 5. Generate Live QR Code linking to Seizure Bag
-    case_url = f"http://localhost:3000/officer/cases/{str(inspection.id)}"
+    frontend_base = (getattr(settings, "FRONTEND_URL", None) or os.getenv("FRONTEND_URL", "https://packwise5.netlify.app")).rstrip("/")
+    case_url = f"{frontend_base}/officer/cases/{str(inspection.id)}"
     qr_code_base64 = generate_qr_code_base64(case_url)
     
     # Seizure Bag Hash
@@ -347,7 +351,8 @@ async def generate_compliance_pdf(inspection: Inspection) -> str:
 
     # Extract inspector name safely without triggering lazy-load
     inspector_name = "A. K. Sharma"
-    inspector_id_val = f"LMO-INSP-{str(inspection.inspector_id)[:6].upper()}" if inspection.inspector_id else "LMO-MH-4081"
+    insp_id_raw = getattr(inspection, "inspector_id", None)
+    inspector_id_val = f"LMO-INSP-{str(insp_id_raw)[:6].upper()}" if insp_id_raw else "LMO-MH-4081"
     
     # 6. Render HTML
     html_content = template.render(
@@ -372,25 +377,193 @@ async def generate_compliance_pdf(inspection: Inspection) -> str:
         niyamak_logo_data_uri=get_niyamak_logo_data_uri()
     )
 
-    # 7. Render PDF via Playwright in worker thread
-    def _render_pdf_sync(html: str) -> str:
+    # 7. Render PDF via Playwright, or Fallback to ReportLab Pure Python Engine
+    def _render_reportlab_fallback(inspection_data: dict) -> str:
+        from reportlab.lib.pagesizes import letter, A4
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Image as RLImage
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib import colors
+
         temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
         temp_file_path = temp_file.name
         temp_file.close()
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.set_content(html, wait_until="networkidle")
-            page.pdf(
-                path=temp_file_path,
-                format="A4",
-                print_background=True,
-                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"}
-            )
-            browser.close()
+        doc = SimpleDocTemplate(
+            temp_file_path,
+            pagesize=A4,
+            leftMargin=36,
+            rightMargin=36,
+            topMargin=36,
+            bottomMargin=36
+        )
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'ReportTitle',
+            parent=styles['Heading1'],
+            fontSize=18,
+            leading=22,
+            textColor=colors.HexColor('#0f172a'),
+            fontName='Helvetica-Bold'
+        )
+        subtitle_style = ParagraphStyle(
+            'ReportSubtitle',
+            parent=styles['Normal'],
+            fontSize=10,
+            leading=14,
+            textColor=colors.HexColor('#64748b'),
+            fontName='Helvetica'
+        )
+        h2_style = ParagraphStyle(
+            'SectionH2',
+            parent=styles['Heading2'],
+            fontSize=12,
+            leading=16,
+            textColor=colors.HexColor('#1e293b'),
+            fontName='Helvetica-Bold',
+            spaceBefore=10,
+            spaceAfter=6
+        )
+        body_style = ParagraphStyle(
+            'BodySmall',
+            parent=styles['Normal'],
+            fontSize=9,
+            leading=12,
+            textColor=colors.HexColor('#334155'),
+            fontName='Helvetica'
+        )
+        body_bold = ParagraphStyle(
+            'BodyBold',
+            parent=body_style,
+            fontName='Helvetica-Bold'
+        )
+
+        elements = []
+
+        # Title Header
+        elements.append(Paragraph("GOVERNMENT OF INDIA &bull; LEGAL METROLOGY DIVISION", subtitle_style))
+        elements.append(Paragraph("NIYAMAK Statutory Compliance Audit Certificate", title_style))
+        elements.append(Paragraph(f"Official Inspection Dossier &bull; Case Ref: PW-{str(inspection.id)[:8].upper()} &bull; Date: {date_str}", subtitle_style))
+        elements.append(Spacer(1, 8))
+        elements.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#e2e8f0'), spaceBefore=4, spaceAfter=10))
+
+        # Overview Metadata Table
+        status_color = colors.HexColor('#10b981') if compliance_status.upper() == "PASS" else colors.HexColor('#ef4444')
+        meta_data = [
+            [
+                Paragraph("<b>Inspection ID:</b>", body_style), Paragraph(str(inspection.id), body_style),
+                Paragraph("<b>Verdict:</b>", body_style), Paragraph(f"<font color='{status_color.hexval()}'><b>{compliance_status.upper()}</b></font>", body_style)
+            ],
+            [
+                Paragraph("<b>Audit Date:</b>", body_style), Paragraph(date_str, body_style),
+                Paragraph("<b>Compliance Score:</b>", body_style), Paragraph(f"<b>{score} / 100</b>", body_style)
+            ],
+            [
+                Paragraph("<b>Seizure Hash:</b>", body_style), Paragraph(f"<code>{seizure_hash}</code>", body_style),
+                Paragraph("<b>Inspector:</b>", body_style), Paragraph(f"{inspector_name} ({inspector_id_val})", body_style)
+            ],
+            [
+                Paragraph("<b>Rule Pack:</b>", body_style), Paragraph(rule_pack_version, body_style),
+                Paragraph("<b>Penalty Exposure:</b>", body_style), Paragraph(f"₹{penalty:,}" if isinstance(penalty, (int, float)) else str(penalty), body_style)
+            ]
+        ]
+        meta_table = Table(meta_data, colWidths=[100, 160, 110, 150])
+        meta_table.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor('#f8fafc')),
+            ('PADDING', (0,0), (-1,-1), 5),
+            ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),
+            ('INNERGRID', (0,0), (-1,-1), 0.5, colors.HexColor('#f1f5f9')),
+        ]))
+        elements.append(meta_table)
+        elements.append(Spacer(1, 12))
+
+        # Mandatory Declarations Section
+        elements.append(Paragraph("1. Mandatory Label Declarations (Rule 6 Matrix)", h2_style))
+        decl_rows = [
+            [Paragraph("<b>Statutory Field</b>", body_bold), Paragraph("<b>Rule Reference</b>", body_bold), Paragraph("<b>Extracted Value</b>", body_bold), Paragraph("<b>Status</b>", body_bold)]
+        ]
+        for d in declarations:
+            val = d.get('value') or '—'
+            st = d.get('status', '').upper()
+            color = "#10b981" if st == "VERIFIED" else ("#ef4444" if st == "MISSING" else "#f59e0b")
+            decl_rows.append([
+                Paragraph(d.get('field', ''), body_style),
+                Paragraph(d.get('rule', ''), body_style),
+                Paragraph(str(val)[:40], body_style),
+                Paragraph(f"<font color='{color}'><b>{st}</b></font>", body_style)
+            ])
+        decl_table = Table(decl_rows, colWidths=[140, 100, 200, 80])
+        decl_table.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#0f172a')),
+            ('TEXTCOLOR', (0,0), (-1,0), colors.white),
+            ('PADDING', (0,0), (-1,-1), 4),
+            ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),
+            ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#f8fafc')]),
+        ]))
+        elements.append(decl_table)
+        elements.append(Spacer(1, 12))
+
+        # Violations Section
+        if violations:
+            elements.append(Paragraph("2. Non-Compliance Findings & Penalty Exposure", h2_style))
+            viol_rows = [
+                [Paragraph("<b>Finding ID</b>", body_bold), Paragraph("<b>Legal Provision</b>", body_bold), Paragraph("<b>Violation Details & Suggested Fix</b>", body_bold)]
+            ]
+            for v in violations:
+                title = v.get('title') or v.get('rule_id') or 'Rule Violation'
+                fix = v.get('remediation_suggested') or v.get('suggested_fix') or 'Ensure required declaration is printed on the Principal Display Panel.'
+                viol_rows.append([
+                    Paragraph(f"<font color='#dc2626'><b>{v.get('rule_id', 'VIOLATION')}</b></font>", body_style),
+                    Paragraph(v.get('legal_provision') or v.get('rule_ref') or 'LMPC Act', body_style),
+                    Paragraph(f"<b>{title}</b><br/>{v.get('reasoning') or v.get('message', '')}<br/><font color='#2563eb'><i>Fix: {fix}</i></font>", body_style)
+                ])
+            viol_table = Table(viol_rows, colWidths=[120, 110, 290])
+            viol_table.setStyle(TableStyle([
+                ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#7f1d1d')),
+                ('PADDING', (0,0), (-1,-1), 4),
+                ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor('#fca5a5')),
+                ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#fff1f2')]),
+            ]))
+            elements.append(viol_table)
+            elements.append(Spacer(1, 12))
+
+        # Legal Attestation Footer
+        elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor('#cbd5e1'), spaceBefore=10, spaceAfter=8))
+        elements.append(Paragraph("<b>Section 65B Indian Evidence Act Attestation:</b> This electronic record has been produced by NIYAMAK Automated Packaging Intelligence System under the supervision of Legal Metrology Officers. Cryptographic hash integrity guaranteed.", subtitle_style))
+        frontend_base = (getattr(settings, "FRONTEND_URL", None) or os.getenv("FRONTEND_URL", "https://packwise5.netlify.app")).rstrip("/")
+        elements.append(Paragraph(f"Certificate Hash: {seizure_hash} &bull; Verification URL: {frontend_base}/officer/cases/{str(inspection.id)}", subtitle_style))
+
+        doc.build(elements)
         return temp_file_path
+
+    def _render_pdf_sync(html: str) -> str:
+        # First attempt Playwright if available
+        try:
+            from playwright.sync_api import sync_playwright
+            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+            temp_file_path = temp_file.name
+            temp_file.close()
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch(
+                    headless=True,
+                    args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+                )
+                page = browser.new_page()
+                page.set_content(html, wait_until="networkidle")
+                page.pdf(
+                    path=temp_file_path,
+                    format="A4",
+                    print_background=True,
+                    margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"}
+                )
+                browser.close()
+            return temp_file_path
+        except Exception as err:
+            logger.warning(f"Playwright PDF generation skipped ({err}), falling back to ReportLab pure python engine.")
+            return _render_reportlab_fallback({})
 
     temp_file_path = await asyncio.to_thread(_render_pdf_sync, html_content)
     logger.info(f"Successfully generated NIYAMAK compliance PDF report for inspection {inspection.id} at {temp_file_path}")
     return temp_file_path
+

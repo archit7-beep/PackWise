@@ -30,8 +30,10 @@ from app.database.models import Base
 target_metadata = Base.metadata
 
 # Set the URL dynamically from our FastAPI settings, escaping % for configparser
-escaped_url = settings.DATABASE_URL.replace("%", "%%")
+raw_url = settings.DATABASE_URL if settings.DATABASE_URL else "sqlite+aiosqlite:///./packwise_dev.db"
+escaped_url = raw_url.replace("%", "%%")
 config.set_main_option("sqlalchemy.url", escaped_url)
+
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

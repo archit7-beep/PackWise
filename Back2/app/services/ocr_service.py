@@ -61,16 +61,13 @@ def _get_reader():
                 det_limit_type='max',
                 lang='en', 
                 ocr_version='PP-OCRv3',
-                enable_mkldnn=False,
-                use_gpu=use_gpu
+                enable_mkldnn=False
             )
             logger.info("PaddleOCR initialized successfully.")
-        except ImportError:
-            raise PackWiseException(
-                message="PaddleOCR is not installed.",
-                code="OCR_DEPENDENCY_MISSING",
-                status_code=500
-            )
+
+        except Exception as e:
+            logger.warning(f"PaddleOCR is not available ({e}). Seamlessly using Gemini Multimodal VLM engine.")
+            return None
     return _paddleocr_reader
 
 
@@ -185,8 +182,11 @@ class OCRService:
         """
         import tempfile
         reader = _get_reader()
+        if reader is None:
+            return []
         regions = []
         tmp_path = None
+
         try:
             start_pre = time.time()
             img_bgr = preprocess_image(image_path, auto_deskew=True)
@@ -214,15 +214,9 @@ class OCRService:
             # Use pure high-fidelity PaddleOCR output (Tesseract per-crop fallback disabled for speed and accuracy)
 
 
-        except PackWiseException:
-            raise
         except Exception as e:
-            logger.error(f"PaddleOCR inference failed on '{image_path}': {e}")
-            raise PackWiseException(
-                message="OCR engine failed during inference.",
-                code="OCR_INFERENCE_ERROR",
-                status_code=500
-            )
+            logger.warning(f"PaddleOCR inference error on '{image_path}': {e}. Falling back gracefully.")
+            return []
         finally:
             if tmp_path and os.path.exists(tmp_path):
                 try:

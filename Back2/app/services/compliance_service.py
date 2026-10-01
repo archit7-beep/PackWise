@@ -14,13 +14,26 @@ _NOT_YET_SUPPORTED_RULE_IDS = {"LMPC-R9-LANGUAGE", "LMPC-R9-CONTRAST", "LMPC-R6-
 _ACTIVE_RULES = [r for r in _RULES if r.id not in _NOT_YET_SUPPORTED_RULE_IDS]
 
 
-def _parse_net_quantity(raw):
+def _parse_net_quantity(raw: str) -> tuple[str, str]:
     if not raw:
         return "", ""
-    m = re.match(r"^\s*([\d.]+)\s*([a-zA-Z]+)\s*$", raw)
-    if not m:
-        return raw, ""
-    return m.group(1), m.group(2).lower()
+    raw_str = str(raw).strip()
+    m_lead = re.search(r"^\s*([\d.]+)\s*(kg|g|gm|gms|grams|l|ltr|litres|liter|ml|m|cm|mm|n|units?|pieces?|pcs|nos?|count)\b", raw_str, re.IGNORECASE)
+    unit_map = {
+        "gm": "g", "gms": "g", "grams": "g",
+        "ltr": "l", "litres": "l", "liter": "l",
+        "units": "n", "unit": "n", "pieces": "n", "piece": "n", "pcs": "n", "nos": "n", "no": "n", "count": "n"
+    }
+    if m_lead:
+        num = m_lead.group(1)
+        unit = m_lead.group(2).lower()
+        return num, unit_map.get(unit, unit)
+    m = re.search(r"([\d.]+)\s*([a-zA-Z]+)", raw_str)
+    if m:
+        num = m.group(1)
+        unit = m.group(2).lower()
+        return num, unit_map.get(unit, unit)
+    return raw_str, ""
 
 
 def _normalise_date(raw):

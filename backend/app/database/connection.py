@@ -17,11 +17,15 @@ engine_kwargs = {
     "echo": settings.DEBUG,
     "future": True
 }
-if settings.TESTING:
-    engine_kwargs["poolclass"] = NullPool
-
 if "asyncpg" in db_url:
-    engine_kwargs["connect_args"] = {"statement_cache_size": 0}
+    engine_kwargs["poolclass"] = NullPool
+    engine_kwargs["connect_args"] = {
+        "statement_cache_size": 0,
+        "prepared_statement_cache_size": 0,
+        "command_timeout": 60,
+    }
+elif settings.TESTING:
+    engine_kwargs["poolclass"] = NullPool
 
 engine = create_async_engine(
     db_url,

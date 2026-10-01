@@ -35,7 +35,9 @@ MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "image/avif"}
 
 @router.post("", response_model=InspectionResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=InspectionResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 async def upload_inspection_images(
+
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
     db: AsyncSession = Depends(get_db),
@@ -123,7 +125,9 @@ async def upload_inspection_images(
     return inspection
 
 @router.get("", response_model=list[InspectionResponse])
+@router.get("/", response_model=list[InspectionResponse], include_in_schema=False)
 async def search_inspections_endpoint(
+
     skip: int = 0,
     limit: int = 20,
     status: str = None,

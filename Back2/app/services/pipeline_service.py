@@ -76,17 +76,24 @@ class PipelineService:
                             llm_verification_service.refine_product_data(
                                 "", empty_nlp, image_paths=image_paths
                             ),
-                            timeout=25.0
+                            timeout=10.0
                         )
                         timings["llm_vlm"] = (time.perf_counter() - t_vlm) * 1000
                         return vlm_res, detected_panels
                     except Exception as e:
-                        logger.warning(f"VLM (Gemini) failed or timed out within 25s: {e}. Bypassing VLM and continuing with deterministic OCR/NLP.")
+                        logger.warning(f"VLM (Gemini) failed or timed out within 10s: {e}. Bypassing VLM and continuing with deterministic OCR/NLP.")
                         return ExtractedProductData(metrology=MetrologyData()), []
+
+                async def run_ocr_and_nlp_safe():
+                    try:
+                        return await asyncio.wait_for(run_ocr_and_nlp(), timeout=8.0)
+                    except Exception as e:
+                        logger.warning(f"OCR/NLP safe execution timed out or failed: {e}")
+                        return {"full_text": "", "regions": []}, ExtractedProductData(metrology=MetrologyData())
 
                 t_parallel = time.perf_counter()
                 (ocr_data, nlp_data), (vlm_data, detected_panels) = await asyncio.gather(
-                    run_ocr_and_nlp(),
+                    run_ocr_and_nlp_safe(),
                     run_vlm()
                 )
                 timings["parallel_extraction_total"] = (time.perf_counter() - t_parallel) * 1000
@@ -97,15 +104,12 @@ class PipelineService:
 
                 # Validate and Save OCR
                 try:
-                    validated_ocr = OCRResult(**ocr_data)
+                    text_val = ocr_data.get("full_text") if "full_text" in ocr_data else ocr_data.get("raw_text", "")
+                    regions_val = ocr_data.get("regions", [])
+                    validated_ocr = OCRResult(full_text=text_val, regions=regions_val)
                     await save_ocr_result(db, inspection_id, validated_ocr.model_dump())
-                except ValidationError as e:
-                    logger.error(f"OCR validation failed: {e}")
-                    raise PackWiseException(
-                        message="OCR output failed schema validation.",
-                        code="OCR_VALIDATION_ERROR",
-                        status_code=500,
-                    ) from e
+                except Exception as e:
+                    logger.warning(f"OCR result save warning: {e}. Proceeding with VLM extraction.")
 
                 # ── 3. Reconcile Parallel Outputs ──────────────────────────────────
                 verified_data, field_sources = llm_verification_service._merge_nlp_with_llm(nlp_data, vlm_data)
@@ -169,7 +173,7 @@ class PipelineService:
                         llm_verification_service.verify_compliance(
                             full_text, verified_data, validated_compliance, image_paths=image_paths
                         ),
-                        timeout=8.0
+                        timeout=4.0
                     )
                     timings["llm_advisory"] = (time.perf_counter() - t0) * 1000
                 except Exception as e:

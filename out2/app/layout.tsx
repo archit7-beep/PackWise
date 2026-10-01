@@ -50,8 +50,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
+      <head suppressHydrationWarning>
         <script
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `
               try {
@@ -68,7 +69,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.variable} ${interTight.variable}`}>
+      <body className={`${inter.variable} ${interTight.variable}`} suppressHydrationWarning>
         <Loader />
         {children}
       </body>

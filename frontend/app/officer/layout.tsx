@@ -34,19 +34,162 @@ const NavPill = ({ active, icon, label, href }: { active?: boolean, icon: React.
   );
 };
 
+interface OfficerNotification {
+  id: string;
+  type: "critical" | "high" | "info" | "success";
+  title: string;
+  body: string;
+  time: string;
+  link: string;
+  unread: boolean;
+}
+
+const DEFAULT_OFFICER_NOTIFICATIONS: OfficerNotification[] = [
+  {
+    id: "notif-65b",
+    type: "high",
+    title: "Section 65B Evidence Chain Active",
+    body: "Cryptographic tamper-evident audit logs active for Officer A. K. Sharma (LMO-MH-4081).",
+    time: "Live",
+    link: "/officer/evidence",
+    unread: false,
+  },
+  {
+    id: "notif-1",
+    type: "critical",
+    title: "Violation Flagged: Kurkure Munch",
+    body: "Mandatory declarations audit failed — Missing MFD & Net Qty below 3mm standard.",
+    time: "5m ago",
+    link: "/officer/cases",
+    unread: true,
+  },
+  {
+    id: "notif-2",
+    type: "success",
+    title: "Audit Verified: Parle-G Gold",
+    body: "All statutory declarations (MRP, Veg Logo, Origin, Mkt Address) verified compliant.",
+    time: "32m ago",
+    link: "/officer/cases",
+    unread: true,
+  },
+  {
+    id: "notif-3",
+    type: "info",
+    title: "AI Compliance Engine Updated",
+    body: "Legal Metrology (Packaged Commodities) Rules 2011 standard checks fully synced.",
+    time: "2h ago",
+    link: "/officer/rules",
+    unread: false,
+  },
+];
+
 export default function OfficerLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [mounted, setMounted] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [notifications, setNotifications] = useState<OfficerNotification[]>(DEFAULT_OFFICER_NOTIFICATIONS);
+  const [notifFilter, setNotifFilter] = useState<"all" | "unread" | "violations">("all");
+
+  const unreadCount = notifications.filter(n => n.unread).length;
 
   const handleLogout = () => {
     localStorage.removeItem("userRole");
     window.location.href = "/login";
   };
 
-  useEffect(() => setMounted(true), []);
-  if (!mounted) return null;
+  const markAllRead = () => {
+    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+  };
+
+  const getRelativeTime = (dateStr?: string) => {
+    if (!dateStr) return "Recent";
+    try {
+      const diffMs = Date.now() - new Date(dateStr).getTime();
+      const diffMins = Math.floor(diffMs / (1000 * 60));
+      if (diffMins < 1) return "Just now";
+      if (diffMins < 60) return `${diffMins}m ago`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours < 24) return `${diffHours}h ago`;
+      return `${Math.floor(diffHours / 24)}d ago`;
+    } catch {
+      return "Recent";
+    }
+  };
+
+  useEffect(() => {
+    setMounted(true);
+    const role = localStorage.getItem("userRole");
+    if (!role || (role !== "inspector" && role !== "supervisor" && role !== "admin")) {
+      window.location.href = "/login";
+    } else {
+      setIsAuthenticated(true);
+    }
+
+    // Load dynamic notifications from real inspections
+    import("@/lib/api").then(({ api }) => {
+      api.getInspections()
+        .then((data: any) => {
+          const items = Array.isArray(data) ? data : (data?.inspections || []);
+          if (items.length > 0) {
+            const mapped: OfficerNotification[] = items.slice(0, 8).map((r: any) => {
+              const comp = r.compliance_result;
+              const isNonCompliant = comp?.status === "FAIL" || comp?.verdict === "non_compliant" || (r.status === "FAILED");
+              const brand = r.product_data?.brand || r.extracted_product?.brand || "";
+              const name = r.product_data?.product_name || r.extracted_product?.product_name || (brand ? `${brand} Product` : "Packaged Commodity");
+              const shortId = r.id.slice(0, 8).toUpperCase();
+              
+              if (isNonCompliant) {
+                return {
+                  id: r.id,
+                  type: "critical",
+                  title: `Violation Flagged #${shortId}`,
+                  body: `${name} — Mandatory PCR declaration non-compliance detected under Rule 6.`,
+                  time: getRelativeTime(r.created_at),
+                  link: `/officer/cases/${r.id}`,
+                  unread: true,
+                };
+              } else {
+                return {
+                  id: r.id,
+                  type: "success",
+                  title: `Audit Verified #${shortId}`,
+                  body: `${name} — All statutory declarations verified compliant with Legal Metrology Rules.`,
+                  time: getRelativeTime(r.created_at),
+                  link: `/officer/cases/${r.id}`,
+                  unread: false,
+                };
+              }
+            });
+
+            // Prepend Section 65B certificate notice
+            mapped.unshift({
+              id: "notif-65b",
+              type: "high",
+              title: "Section 65B Digital Evidence Chain",
+              body: "Cryptographic tamper-evident audit logs active for Officer A. K. Sharma (LMO-MH-4081).",
+              time: "Live",
+              link: "/officer/evidence",
+              unread: false,
+            });
+
+            setNotifications(mapped);
+          }
+        })
+        .catch((err: any) => {
+          console.log("Loaded default officer notifications", err);
+        });
+    });
+  }, []);
+
+  const filteredNotifications = notifications.filter(n => {
+    if (notifFilter === "unread") return n.unread;
+    if (notifFilter === "violations") return n.type === "critical";
+    return true;
+  });
+
+  if (!mounted || !isAuthenticated) return null;
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", padding: "16px", fontFamily: "var(--font)", overflowX: "hidden" }}>
@@ -106,7 +249,11 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
                 style={{ position: "relative", cursor: "pointer", width: 44, height: 44, borderRadius: "50%", display: "grid", placeItems: "center", background: showNotifications ? "var(--ink)" : "var(--bg)", border: "1px solid var(--line)", transition: "background 0.2s" }}
               >
                 <Bell size={20} color={showNotifications ? "var(--bg)" : "var(--ink)"} />
-                <div style={{ position: "absolute", top: 9, right: 11, width: 9, height: 9, background: "var(--orange)", borderRadius: "50%", border: "2px solid var(--card)", fontSize: 6, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900 }}>3</div>
+                {unreadCount > 0 && (
+                  <div style={{ position: "absolute", top: 8, right: 9, minWidth: 16, height: 16, padding: "0 4px", background: "var(--orange)", borderRadius: 10, border: "2px solid var(--card)", fontSize: 9, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900 }}>
+                    {unreadCount}
+                  </div>
+                )}
               </motion.div>
 
               <AnimatePresence>
@@ -125,7 +272,7 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
                       transition={{ duration: 0.2, ease: "easeOut" }}
                       style={{
                         position: "absolute", top: "calc(100% + 12px)", right: 0,
-                        width: 360, background: "var(--card)", border: "1px solid var(--line)",
+                        width: 380, background: "var(--card)", border: "1px solid var(--line)",
                         borderRadius: 20, boxShadow: "0 20px 60px -10px rgba(0,0,0,0.15)",
                         zIndex: 50, overflow: "hidden"
                       }}
@@ -133,59 +280,105 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
                       {/* Header */}
                       <div style={{ padding: "16px 20px 12px", borderBottom: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                         <div>
-                          <div style={{ fontSize: 14, fontWeight: 800, color: "var(--ink)" }}>Notifications</div>
-                          <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>3 unread alerts</div>
+                          <div style={{ fontSize: 14, fontWeight: 800, color: "var(--ink)" }}>Officer Alerts & Activity</div>
+                          <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                            {unreadCount > 0 ? `${unreadCount} unread statutory notification${unreadCount > 1 ? 's' : ''}` : "All notifications caught up"}
+                          </div>
                         </div>
-                        <button 
-                          onClick={() => setShowNotifications(false)}
-                          style={{ fontSize: 11, fontWeight: 700, color: "var(--orange)", border: "none", cursor: "pointer", padding: "4px 10px", borderRadius: 20, background: "rgba(255,87,34,0.08)" }}
-                        >
-                          Mark all read
-                        </button>
+                        {unreadCount > 0 && (
+                          <button 
+                            onClick={markAllRead}
+                            style={{ fontSize: 11, fontWeight: 700, color: "var(--orange)", border: "none", cursor: "pointer", padding: "4px 10px", borderRadius: 20, background: "rgba(255,87,34,0.08)" }}
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Filter Pills */}
+                      <div style={{ display: "flex", gap: 6, padding: "8px 16px", borderBottom: "1px solid var(--line)", background: "var(--bg)" }}>
+                        {(["all", "unread", "violations"] as const).map((filterKey) => {
+                          const isActive = notifFilter === filterKey;
+                          const count = filterKey === "all" ? notifications.length : filterKey === "unread" ? unreadCount : notifications.filter(n => n.type === "critical").length;
+                          return (
+                            <button
+                              key={filterKey}
+                              onClick={() => setNotifFilter(filterKey)}
+                              style={{
+                                padding: "4px 10px",
+                                borderRadius: 100,
+                                fontSize: 11,
+                                fontWeight: 700,
+                                textTransform: "capitalize",
+                                border: isActive ? "1px solid var(--ink)" : "1px solid transparent",
+                                background: isActive ? "var(--ink)" : "transparent",
+                                color: isActive ? "var(--bg)" : "var(--muted)",
+                                cursor: "pointer",
+                                transition: "all 0.15s"
+                              }}
+                            >
+                              {filterKey} ({count})
+                            </button>
+                          );
+                        })}
                       </div>
 
                       {/* Notifications List */}
                       <div style={{ maxHeight: 360, overflowY: "auto" }}>
-                        {[
-                          { type: "critical", title: "ESC-894 Escalated", body: "Britannia Good Day — Missing MFD. Confidence 99%.", time: "Just now", unread: true },
-                          { type: "high", title: "ESC-895 Flagged", body: "Parle-G Gold — Net Qty font too small (2.1mm).", time: "4m ago", unread: true },
-                          { type: "info", title: "Scan Batch Complete", body: "D-Mart, Thane — 12 products scanned, 1 violation.", time: "18m ago", unread: true },
-                          { type: "info", title: "Report Generated", body: "LM Report PRM-01E4B041 exported successfully.", time: "1h ago", unread: false },
-                          { type: "high", title: "ESC-890 Resolved", body: "HUL Surf Excel — False positive confirmed by supervisor.", time: "3h ago", unread: false },
-                        ].map((n, i) => (
-                          <div key={i} style={{
-                            padding: "14px 20px",
-                            borderBottom: i < 4 ? "1px solid var(--line)" : "none",
-                            background: n.unread ? "rgba(255,87,34,0.03)" : "transparent",
-                            display: "flex", gap: 12, alignItems: "flex-start",
-                            cursor: "pointer",
-                            transition: "background 0.15s"
-                          }}
-                          onMouseEnter={e => (e.currentTarget.style.background = "var(--bg)")}
-                          onMouseLeave={e => (e.currentTarget.style.background = n.unread ? "rgba(255,87,34,0.03)" : "transparent")}
-                          >
-                            {/* Dot indicator */}
-                            <div style={{
-                              marginTop: 4, width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
-                              background: n.type === "critical" ? "#ef4444" : n.type === "high" ? "var(--orange)" : "#6366f1",
-                              boxShadow: n.unread ? `0 0 8px ${n.type === "critical" ? "#ef4444" : n.type === "high" ? "var(--orange)" : "#6366f1"}` : "none"
-                            }} />
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 3 }}>
-                                <span style={{ fontSize: 13, fontWeight: n.unread ? 800 : 600, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 200 }}>{n.title}</span>
-                                <span style={{ fontSize: 10, color: "var(--muted)", fontWeight: 700, flexShrink: 0, marginLeft: 8 }}>{n.time}</span>
-                              </div>
-                              <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5, margin: 0 }}>{n.body}</p>
-                            </div>
+                        {filteredNotifications.length === 0 ? (
+                          <div style={{ padding: "32px 20px", textAlign: "center", color: "var(--muted)", fontSize: 12 }}>
+                            No notifications in this filter.
                           </div>
-                        ))}
+                        ) : (
+                          filteredNotifications.map((n, i) => (
+                            <Link 
+                              key={n.id || i}
+                              href={n.link}
+                              onClick={() => {
+                                setShowNotifications(false);
+                                setNotifications(prev => prev.map(item => item.id === n.id ? { ...item, unread: false } : item));
+                              }}
+                              style={{ textDecoration: "none", color: "inherit", display: "block" }}
+                            >
+                              <div style={{
+                                padding: "14px 20px",
+                                borderBottom: i < filteredNotifications.length - 1 ? "1px solid var(--line)" : "none",
+                                background: n.unread ? "rgba(255,87,34,0.04)" : "transparent",
+                                display: "flex", gap: 12, alignItems: "flex-start",
+                                cursor: "pointer",
+                                transition: "background 0.15s"
+                              }}
+                              onMouseEnter={e => (e.currentTarget.style.background = "var(--bg)")}
+                              onMouseLeave={e => (e.currentTarget.style.background = n.unread ? "rgba(255,87,34,0.04)" : "transparent")}
+                              >
+                                {/* Dot indicator */}
+                                <div style={{
+                                  marginTop: 4, width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
+                                  background: n.type === "critical" ? "#ef4444" : n.type === "success" ? "#10b981" : n.type === "high" ? "var(--orange)" : "#6366f1",
+                                  boxShadow: n.unread ? `0 0 8px ${n.type === "critical" ? "#ef4444" : "var(--orange)"}` : "none"
+                                }} />
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 3 }}>
+                                    <span style={{ fontSize: 13, fontWeight: n.unread ? 800 : 600, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 220 }}>{n.title}</span>
+                                    <span style={{ fontSize: 10, color: "var(--muted)", fontWeight: 700, flexShrink: 0, marginLeft: 8 }}>{n.time}</span>
+                                  </div>
+                                  <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5, margin: 0 }}>{n.body}</p>
+                                </div>
+                              </div>
+                            </Link>
+                          ))
+                        )}
                       </div>
 
                       {/* Footer */}
-                      <div style={{ padding: "12px 20px", borderTop: "1px solid var(--line)", textAlign: "center" }}>
-                        <button style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", background: "none", border: "none", cursor: "pointer" }}>
-                          View all activity →
-                        </button>
+                      <div style={{ padding: "12px 20px", borderTop: "1px solid var(--line)", textAlign: "center", background: "var(--bg)" }}>
+                        <Link 
+                          href="/officer/cases"
+                          onClick={() => setShowNotifications(false)}
+                          style={{ textDecoration: "none", fontSize: 12, fontWeight: 700, color: "var(--orange)", display: "inline-block" }}
+                        >
+                          View all case records & chain of custody →
+                        </Link>
                       </div>
                     </motion.div>
                   </>
@@ -200,7 +393,7 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
                 className="w-[44px] h-[44px] rounded-full bg-gradient-to-tr from-orange-500 to-amber-400 flex items-center justify-center text-white shadow-[0_4px_12px_rgba(255,87,34,0.25)] hover:scale-105 transition-transform border-none cursor-pointer" 
                 aria-label="Profile"
               >
-                <span className="text-sm font-bold font-sans tracking-wide">FO</span>
+                <span className="text-xs font-bold font-sans tracking-wide">AKS</span>
               </button>
 
               <AnimatePresence>
@@ -219,8 +412,8 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
                       style={{ background: "var(--card)", backdropFilter: "blur(20px)" }}
                     >
                       <div className="p-4 border-b border-[var(--line)] bg-[var(--bg)]/50">
-                        <div className="font-bold text-[var(--ink)] text-sm mb-0.5">Field Officer</div>
-                        <div className="text-[11px] font-medium text-[var(--muted)] uppercase tracking-wider">officer@packwise.com</div>
+                        <div className="font-bold text-[var(--ink)] text-sm mb-0.5">Officer A. K. Sharma</div>
+                        <div className="text-[11px] font-medium text-[var(--muted)] uppercase tracking-wider">LMO-MH-4081 · Inspector</div>
                       </div>
                       <div className="p-2 border-t border-[var(--line)]">
                         <button onClick={handleLogout} className="w-full flex items-center gap-2 px-3 py-2 text-sm font-bold text-red-500 rounded-lg hover:bg-red-500/10 transition-colors bg-transparent border-none cursor-pointer">

@@ -88,6 +88,22 @@ async def chat_with_packwise_ai(request: ChatRequest):
             except Exception as e2:
                 logger.error(f"Groq fallback model error: {e2}")
 
+    # Fallback to Gemini LLM
+    if settings.GEMINI_API_KEY:
+        try:
+            from google import genai
+            gclient = genai.Client(api_key=settings.GEMINI_API_KEY)
+            user_last_content = request.messages[-1].content
+            gemini_prompt = f"{SYSTEM_PROMPT}\n\nUser Question: {user_last_content}"
+            gresp = gclient.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=gemini_prompt
+            )
+            if gresp and gresp.text:
+                return {"reply": gresp.text, "model": "gemini-3.5-flash-lite (Google AI)", "status": "success"}
+        except Exception as eg:
+            logger.error(f"Gemini chatbot fallback error: {eg}")
+
     # Fallback to deterministic expert knowledge
     for key, ans in FALLBACK_KNOWLEDGE.items():
         if key in user_query:

@@ -128,16 +128,119 @@ export default function EcommerceAuditPage() {
 
   const handleDownloadNotice = () => {
     if (!auditReport) return;
-    const blob = new Blob([auditReport.notice_draft], { type: "text/plain;charset=utf-8" });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Statutory_Notice_${auditReport.audit_id}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    
+    // Create an official printable legal PDF document window
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      alert("Please allow popups to download and print the official statutory notice.");
+      return;
+    }
+
+    const listing = auditReport.scraped_listing;
+    const violations = auditReport.statutory_checks.filter(c => c.status === "FAIL");
+    const today = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" });
+    const noticeRef = `LMO/ECOM/${auditReport.audit_id.slice(0, 8).toUpperCase()}/${new Date().getFullYear()}`;
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Statutory Notice - ${noticeRef}</title>
+        <style>
+          @page { size: A4; margin: 20mm; }
+          body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; color: #0f172a; line-height: 1.5; font-size: 13px; margin: 0; padding: 24px; }
+          .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
+          .header h2 { margin: 0; font-size: 16px; text-transform: uppercase; letter-spacing: 0.05em; color: #0f172a; }
+          .header h1 { margin: 4px 0; font-size: 20px; font-weight: 900; color: #b91c1c; }
+          .header p { margin: 0; font-size: 11px; color: #64748b; font-weight: 600; }
+          .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 18px; font-size: 12px; }
+          .meta-item { display: flex; flex-direction: column; }
+          .meta-label { font-weight: 700; color: #64748b; font-size: 10px; text-transform: uppercase; }
+          .meta-val { font-weight: 700; color: #0f172a; }
+          .section-title { font-size: 13px; font-weight: 800; text-transform: uppercase; color: #0f172a; border-left: 3px solid #b91c1c; padding-left: 8px; margin: 16px 0 8px 0; }
+          .notice-body { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; font-family: monospace; font-size: 11px; line-height: 1.6; white-space: pre-wrap; background: #fafafa; }
+          table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+          th { background: #0f172a; color: #fff; font-weight: 700; font-size: 11px; text-transform: uppercase; }
+          .status-fail { color: #dc2626; font-weight: 800; }
+          .footer { margin-top: 30px; border-top: 1px solid #e2e8f0; padding-top: 12px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 11px; }
+          .stamp { border: 2px dashed #b91c1c; color: #b91c1c; padding: 8px 14px; font-weight: 900; text-align: center; border-radius: 6px; font-size: 10px; text-transform: uppercase; }
+          @media print {
+            body { padding: 0; }
+            .no-print { display: none; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="no-print" style="background: #0f172a; color: white; padding: 10px 16px; border-radius: 8px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
+          <span>Official Legal Metrology E-Commerce Surveillance Notice</span>
+          <button onclick="window.print()" style="background: #ef4444; color: white; border: none; padding: 6px 16px; border-radius: 6px; font-weight: 700; cursor: pointer;">Print / Save as PDF</button>
+        </div>
+
+        <div class="header">
+          <h2>Government of India &bull; Ministry of Consumer Affairs</h2>
+          <h1>Department of Legal Metrology</h1>
+          <p>E-Commerce Digital Surveillance & Statutory Compliance Directorate</p>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-item"><span class="meta-label">Notice Reference No.</span><span class="meta-val">${noticeRef}</span></div>
+          <div class="meta-item"><span class="meta-label">Date of Issuance</span><span class="meta-val">${today}</span></div>
+          <div class="meta-item"><span class="meta-label">Target E-Commerce Entity</span><span class="meta-val">${listing.marketplace}</span></div>
+          <div class="meta-item"><span class="meta-label">Seller / Packer Entity</span><span class="meta-val">${listing.seller_name || "Third-party Marketplace Seller"}</span></div>
+          <div class="meta-item" style="grid-column: span 2;"><span class="meta-label">Product Under Inspection</span><span class="meta-val">${listing.title}</span></div>
+          <div class="meta-item" style="grid-column: span 2;"><span class="meta-label">URL Listing</span><span class="meta-val" style="word-break: break-all; font-family: monospace; font-size: 11px;">${listing.url}</span></div>
+        </div>
+
+        <div class="section-title">Summary of Statutory Violations Detected</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Legal Provision</th>
+              <th>Rule Requirement</th>
+              <th>Observed Evidence</th>
+              <th>Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${auditReport.statutory_checks.map(c => `
+              <tr>
+                <td><b>${c.rule_ref}</b></td>
+                <td>${c.statutory_mandate}</td>
+                <td>${c.observed_value || "Missing / Not Declared"}</td>
+                <td class="${c.status === 'FAIL' ? 'status-fail' : ''}">${c.status}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+
+        <div class="section-title">Official Show Cause Notice Text</div>
+        <div class="notice-body">${auditReport.notice_draft}</div>
+
+        <div class="footer">
+          <div>
+            <p style="margin: 0; font-weight: 700;">Authorized Digital Surveillance Officer</p>
+            <p style="margin: 2px 0 0 0; color: #64748b;">Legal Metrology Enforcement Directorate</p>
+          </div>
+          <div class="stamp">
+            NIYAMAK VERIFIED<br/>SECTION 36(1) ISSUANCE
+          </div>
+        </div>
+
+        <script>
+          window.onload = function() {
+            setTimeout(function() { window.print(); }, 500);
+          };
+        </script>
+      </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
   };
+
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "28px", maxWidth: "1400px", margin: "0 auto", width: "100%" }}>

@@ -6,7 +6,9 @@ import {
   ChevronDown, AlertTriangle, 
   FileText, Info, Shield
 } from "lucide-react";
-import RULES_DATA from "../../../data/legal_rules.json";
+import RULES_DATA from "@/data/legal_rules.json";
+
+
 
 const CHAPTERS = ["All Rules", "Chapter II: Provisions Applicable to Packages Intended for Retail Sale", "Chapter I: Preliminary", "Chapter III: Wholesale", "Schedule II: Formatting"];
 

@@ -1,6 +1,28 @@
 import { InspectionResponse, OCRResultResponse, ComplianceResultResponse } from "@/types/api";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "https://api.packwise.dpdns.org"
+).replace(/\/+$/, "");
+
+
+
+export function getMediaUrl(path: string | undefined | null): string {
+  if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
+    // If on HTTPS and image URL starts with http://, convert to /uploads proxy to avoid mixed content block
+    if (typeof window !== "undefined" && window.location.protocol === "https:" && path.startsWith("http://")) {
+      const match = path.match(/uploads\/.+$/);
+      if (match) return `/${match[0]}`;
+    }
+    return path;
+  }
+  let cleanPath = path.replace(/\\/g, "/");
+  if (cleanPath.startsWith("/")) {
+    cleanPath = cleanPath.slice(1);
+  }
+  return `${API_BASE_URL}/${cleanPath}`;
+}
+
 
 async function safeFetch(url: string, options: RequestInit = {}): Promise<Response> {
   try {

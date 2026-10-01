@@ -1,450 +1,443 @@
 "use client";
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { 
-  UploadCloud, CheckCircle, ScanLine, BrainCircuit, ShieldAlert, Eye, FileText,
-  Layers, Camera, Plus, X, Sparkles, Grid, ArrowRight, ShieldCheck
+  Camera, Plus, X, ArrowRight, Layers, Grid,
+  Scan, CheckCircle2, AlertCircle, RefreshCw, Zap
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
-type ScanMode = "MULTI_ANGLE" | "SHELF_MULTI_PRODUCT";
+type ScanMode = "MULTI_ANGLE" | "SHELF";
 
-const getStages = (mode: ScanMode) => [
-  { 
-    id: 1, 
-    name: mode === "SHELF_MULTI_PRODUCT" ? "YOLO Package Detection & Crop" : "Multi-Angle Stitching & Pre-processing", 
-    desc: mode === "SHELF_MULTI_PRODUCT" ? "YOLOv8 segmenting distinct products & NMS filtering" : "Perspective correction & multi-panel alignment", 
-    icon: <ScanLine size={18} /> 
-  },
-  { id: 2, name: "PaddleOCR Extraction", desc: "Extracting raw text & bounding boxes at 960px", icon: <FileText size={18} /> },
-  { id: 3, name: "VLM Metrology Structuring", desc: "Extracting statutory entities (MRP, Net Qty, Dates, FSSAI)", icon: <BrainCircuit size={18} /> },
-  { id: 4, name: "Rule Engine Validation", desc: "Executing Legal Metrology Act & LMPC Rule checks", icon: <ShieldAlert size={18} /> },
-];
-
-export default function ScannerPipeline() {
+export default function CleanStudioScanPage() {
   const router = useRouter();
   const [scanMode, setScanMode] = useState<ScanMode>("MULTI_ANGLE");
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [files, setFiles] = useState<File[]>([]);
+  const [previews, setPreviews] = useState<string[]>([]);
+  const [activeIdx, setActiveIdx] = useState<number>(0);
+  
   const [isDragging, setIsDragging] = useState(false);
-  const [pipelineState, setPipelineState] = useState<"IDLE" | "PROCESSING" | "COMPLETE" | "ERROR">("IDLE");
-  const [currentStage, setCurrentStage] = useState<number>(0);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanStep, setScanStep] = useState("Preparing inspection...");
+  const [scanProgress, setScanProgress] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [error, setError] = useState<string | null>(null);
 
-  const stages = getStages(scanMode);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFilesAdded = (files: FileList | File[]) => {
-    const fileArray = Array.from(files).filter(f => f.type.startsWith("image/"));
-    if (fileArray.length === 0) return;
+  const handleAddFiles = (incoming: FileList | File[]) => {
+    const valid = Array.from(incoming).filter(f => f.type.startsWith("image/"));
+    if (valid.length === 0) return;
 
-    if (scanMode === "SHELF_MULTI_PRODUCT") {
-      // In shelf mode, take 1 group photo
-      const file = fileArray[0];
-      setSelectedFiles([file]);
-      setPreviewUrls([URL.createObjectURL(file)]);
+    if (scanMode === "SHELF") {
+      setFiles([valid[0]]);
+      setPreviews([URL.createObjectURL(valid[0])]);
+      setActiveIdx(0);
     } else {
-      // In multi-angle mode, append up to 6 angles
-      const newFiles = [...selectedFiles, ...fileArray].slice(0, 6);
-      setSelectedFiles(newFiles);
-      setPreviewUrls(newFiles.map(f => URL.createObjectURL(f)));
+      const merged = [...files, ...valid].slice(0, 8);
+      setFiles(merged);
+      const urls = merged.map(f => URL.createObjectURL(f));
+      setPreviews(urls);
+      setActiveIdx(Math.max(0, urls.length - 1));
     }
   };
 
-  const handleRemoveFile = (index: number, e: React.MouseEvent) => {
+  const handleRemove = (idx: number, e: React.MouseEvent) => {
     e.stopPropagation();
-    const newFiles = selectedFiles.filter((_, i) => i !== index);
-    setSelectedFiles(newFiles);
-    setPreviewUrls(newFiles.map(f => URL.createObjectURL(f)));
+    const nextFiles = files.filter((_, i) => i !== idx);
+    const nextPreviews = previews.filter((_, i) => i !== idx);
+    setFiles(nextFiles);
+    setPreviews(nextPreviews);
+    setActiveIdx(Math.max(0, nextPreviews.length - 1));
   };
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFilesAdded(e.dataTransfer.files);
-    }
-  };
+  const startInspection = async () => {
+    if (files.length === 0) return;
 
-  const executePipeline = async () => {
-    if (selectedFiles.length === 0) return;
+    setIsScanning(true);
+    setScanProgress(15);
+    setScanStep("Uploading photos...");
+    setElapsedSeconds(0);
+    const startTs = Date.now();
 
-    setPipelineState("PROCESSING");
-    setCurrentStage(1);
+    const elapsedTimer = setInterval(() => {
+      setElapsedSeconds((Date.now() - startTs) / 1000);
+    }, 100);
 
     try {
-      const res = await api.uploadInspection(selectedFiles);
-      const inspectionId = res.id;
+      const res = await api.uploadInspection(files);
+      const id = res.id;
 
-      // Poll real backend status to drive the live timeline animation
-      const pollStatus = async () => {
+      const timer = setInterval(() => {
+        setScanProgress(p => (p < 85 ? p + 10 : p));
+      }, 700);
+
+      const poll = async () => {
         try {
-          const inspection = await api.getInspection(inspectionId);
+          const inspection = await api.getInspection(id);
           const status = inspection?.status;
-          const hasOCR = inspection?.ocr_result != null;
-          const hasProduct = inspection?.product_data != null;
-          const hasCompliance = inspection?.compliance_result != null;
 
-          if (hasOCR) setCurrentStage(2);
-          if (hasProduct) setCurrentStage(3);
-          if (hasCompliance) setCurrentStage(4);
+          if (inspection?.ocr_result) {
+            setScanStep("Reading text & declarations...");
+            setScanProgress(50);
+          }
+          if (inspection?.product_data) {
+            setScanStep("Extracting product information...");
+            setScanProgress(75);
+          }
+          if (inspection?.compliance_result) {
+            setScanStep("Checking legal compliance...");
+            setScanProgress(95);
+          }
 
           if (status === "COMPLETED" || status === "FAILED") {
-            setPipelineState("COMPLETE");
-            setTimeout(() => router.push(`/officer/cases/${inspectionId}`), 1000);
+            clearInterval(timer);
+            clearInterval(elapsedTimer);
+            const totalSec = ((Date.now() - startTs) / 1000).toFixed(1);
+            setScanProgress(100);
+            setScanStep(`Audit Complete in ${totalSec}s! Opening case...`);
+            setTimeout(() => router.push(`/officer/cases/${id}?time=${totalSec}s`), 600);
             return;
           }
-          setTimeout(pollStatus, 1800);
-        } catch (e) {
-          setTimeout(pollStatus, 1800);
+          setTimeout(poll, 800);
+        } catch {
+          setTimeout(poll, 800);
         }
       };
 
-      setTimeout(pollStatus, 1200);
-
+      setTimeout(poll, 800);
     } catch (err: any) {
-      console.warn("Backend API upload error:", err);
-      let errMsg = err.message || "An unknown error occurred during upload.";
-      if (errMsg.includes("Upload failed:")) {
+      clearInterval(elapsedTimer);
+      let msg = err.message || "Failed to start inspection.";
+      if (msg.includes("Upload failed:")) {
         try {
-          const jsonStr = errMsg.replace("Upload failed: ", "");
-          const parsed = JSON.parse(jsonStr);
-          if (parsed.error && parsed.error.message) errMsg = parsed.error.message;
-        } catch (e) {}
+          const parsed = JSON.parse(msg.replace("Upload failed: ", ""));
+          if (parsed.error?.message) msg = parsed.error.message;
+        } catch {}
       }
-      setUploadError(errMsg);
-      setPipelineState("ERROR");
+      setError(msg);
+      setIsScanning(false);
     }
   };
 
-  const panelLabels = ["Front Panel", "Back Panel", "Side Panel / Nutrition", "Base / Top Panel", "Angle 5", "Angle 6"];
-
   return (
-    <div style={{ background: "var(--bg)", minHeight: "100vh", padding: "40px 24px", display: "flex", flexDirection: "column", alignItems: "center", fontFamily: "var(--font)", color: "var(--ink)" }}>
-      
+    <div className="w-full flex flex-col gap-6 py-2 select-none">
       <style>{`#nav { display: none !important; }`}</style>
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div style={{ textAlign: "center", marginBottom: "32px", maxWidth: "680px" }}>
-        <h1 style={{ fontSize: 32, fontFamily: "var(--display)", fontWeight: 800, margin: "0 0 10px 0", letterSpacing: "-0.02em" }}>
-          New Inspection Scan
-        </h1>
-        <p style={{ fontSize: 15, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>
-          Deploy raw package images to the PackWise AI pipeline for automated OCR, entity extraction, and statutory compliance auditing.
-        </p>
+      {/* Hidden File Picker */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple={scanMode === "MULTI_ANGLE"}
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => e.target.files && handleAddFiles(e.target.files)}
+      />
+
+      {/* ── Header & Mode Switch ──────────────────────────────────────── */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[var(--ink)]">
+            New Inspection
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
+            Upload product photos (Front, Back, Nutrition, etc.) to run compliance audit.
+          </p>
+        </div>
+
+        {/* Mode Selector */}
+        <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-2)] border border-[var(--line)]">
+          <button
+            type="button"
+            onClick={() => { setScanMode("MULTI_ANGLE"); setFiles([]); setPreviews([]); }}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              scanMode === "MULTI_ANGLE"
+                ? "bg-[var(--card)] text-[var(--ink)] shadow-sm"
+                : "text-[var(--muted)] hover:text-[var(--ink)]"
+            }`}
+          >
+            <Layers size={14} className={scanMode === "MULTI_ANGLE" ? "text-[var(--orange)]" : ""} />
+            <span>Product Photos</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { setScanMode("SHELF"); setFiles([]); setPreviews([]); }}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              scanMode === "SHELF"
+                ? "bg-[var(--card)] text-[var(--ink)] shadow-sm"
+                : "text-[var(--muted)] hover:text-[var(--ink)]"
+            }`}
+          >
+            <Grid size={14} className={scanMode === "SHELF" ? "text-[var(--orange)]" : ""} />
+            <span>Shelf Overview</span>
+          </button>
+        </div>
       </div>
 
-      <AnimatePresence mode="wait">
-        {pipelineState === "IDLE" && (
-          <motion.div 
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            style={{ width: "100%", maxWidth: "860px", display: "flex", flexDirection: "column", gap: "20px" }}
+      {/* ── Main Split View ───────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[520px]">
+        
+        {/* ── LEFT: Photo Viewport (7 Cols) ─────────────────────────── */}
+        <div className="lg:col-span-7 flex flex-col gap-4">
+          <div
+            onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              if (e.dataTransfer.files) handleAddFiles(e.dataTransfer.files);
+            }}
+            onClick={() => files.length === 0 && fileInputRef.current?.click()}
+            className={`relative flex-1 rounded-3xl overflow-hidden border-2 transition-all flex flex-col items-center justify-center p-6 min-h-[400px] ${
+              isDragging
+                ? "border-[var(--orange)] bg-[var(--orange)]/5 scale-[1.005]"
+                : files.length > 0
+                  ? "bg-[#101216] border-[#222834] shadow-md"
+                  : "bg-[var(--card)] border-dashed border-[var(--line)] hover:border-[var(--orange)]/50 cursor-pointer"
+            }`}
           >
-            {/* ── Mode Switcher Card ─────────────────────────────────────────── */}
-            <div style={{ background: "var(--card)", padding: "8px", borderRadius: "24px", border: "1px solid var(--line)", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", boxShadow: "var(--shadow-sm)" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setScanMode("MULTI_ANGLE");
-                  setSelectedFiles([]);
-                  setPreviewUrls([]);
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "10px",
-                  padding: "16px 20px",
-                  borderRadius: "18px",
-                  border: "none",
-                  background: scanMode === "MULTI_ANGLE" ? "var(--ink)" : "transparent",
-                  color: scanMode === "MULTI_ANGLE" ? "var(--bg)" : "var(--muted)",
-                  fontWeight: 700,
-                  fontSize: 14,
-                  cursor: "pointer",
-                  transition: "all 0.2s"
-                }}
-              >
-                <Layers size={18} color={scanMode === "MULTI_ANGLE" ? "var(--orange)" : "currentColor"} />
-                <div style={{ textAlign: "left" }}>
-                  <div>Multi-Angle Product</div>
-                  <div style={{ fontSize: 11, fontWeight: 500, opacity: 0.75 }}>Front, Back, Side panels of 1 product</div>
-                </div>
-              </button>
+            {files.length > 0 && previews[activeIdx] ? (
+              /* Active Photo Display */
+              <div className="relative w-full h-full flex items-center justify-center py-4">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previews[activeIdx]}
+                  alt={`Photo ${activeIdx + 1}`}
+                  className="max-h-[340px] w-auto max-w-full object-contain rounded-2xl drop-shadow-xl"
+                />
 
-              <button
-                type="button"
-                onClick={() => {
-                  setScanMode("SHELF_MULTI_PRODUCT");
-                  setSelectedFiles([]);
-                  setPreviewUrls([]);
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "10px",
-                  padding: "16px 20px",
-                  borderRadius: "18px",
-                  border: "none",
-                  background: scanMode === "SHELF_MULTI_PRODUCT" ? "var(--ink)" : "transparent",
-                  color: scanMode === "SHELF_MULTI_PRODUCT" ? "var(--bg)" : "var(--muted)",
-                  fontWeight: 700,
-                  fontSize: 14,
-                  cursor: "pointer",
-                  transition: "all 0.2s"
-                }}
-              >
-                <Grid size={18} color={scanMode === "SHELF_MULTI_PRODUCT" ? "var(--orange)" : "currentColor"} />
-                <div style={{ textAlign: "left" }}>
-                  <div>Shelf / Group Photo</div>
-                  <div style={{ fontSize: 11, fontWeight: 500, opacity: 0.75 }}>Auto-crop multi-products via YOLOv8</div>
+                {/* Badge & Quick Controls */}
+                <div className="absolute top-2 left-2 px-3 py-1 rounded-full bg-black/60 text-white text-[11px] font-bold">
+                  Photo {activeIdx + 1} of {files.length}
                 </div>
-              </button>
+
+                <div className="absolute top-2 right-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                    className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-white hover:bg-white hover:text-black transition-all text-xs font-bold flex items-center gap-1"
+                  >
+                    <Plus size={12} /> Add More
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleRemove(activeIdx, e)}
+                    className="p-1.5 rounded-full bg-red-500/80 hover:bg-red-500 text-white transition-all shadow-md"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Empty State */
+              <div className="flex flex-col items-center text-center py-8">
+                <div className="w-16 h-16 rounded-3xl bg-[var(--bg-2)] flex items-center justify-center text-[var(--orange)] mb-4 shadow-inner">
+                  <Camera size={32} />
+                </div>
+                <h3 className="text-lg font-bold text-[var(--ink)] mb-1">
+                  {scanMode === "MULTI_ANGLE" ? "Drop Product Photos Here" : "Drop Shelf Photo Here"}
+                </h3>
+                <p className="text-xs text-[var(--muted)] max-w-xs mb-5 leading-relaxed">
+                  {scanMode === "MULTI_ANGLE"
+                    ? "Drag multiple angles together (Front, Back, Nutrition, Dates, Barcode) or click to browse."
+                    : "Select a photo of multiple products on the shelf."}
+                </p>
+                <span className="px-5 py-2.5 rounded-full bg-[var(--ink)] text-[var(--bg)] text-xs font-bold shadow-md hover:bg-black transition-all">
+                  Choose Photos
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Simple Multi-Photo Thumbnail Strip */}
+          {files.length > 0 && (
+            <div className="flex items-center gap-3 overflow-x-auto p-2">
+              {previews.map((url, idx) => {
+                const isActive = activeIdx === idx;
+                return (
+                  <div
+                    key={idx}
+                    onClick={() => setActiveIdx(idx)}
+                    className={`relative w-16 h-16 rounded-2xl overflow-hidden cursor-pointer border-2 transition-all shrink-0 p-1 bg-[var(--card)] ${
+                      isActive
+                        ? "border-[var(--orange)] shadow-md scale-105"
+                        : "border-[var(--line)] opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={url} alt={`Thumb ${idx + 1}`} className="w-full h-full object-cover rounded-xl" />
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.2 rounded bg-black/70 text-white text-[9px] font-bold">
+                      #{idx + 1}
+                    </span>
+                  </div>
+                );
+              })}
+
+              {scanMode === "MULTI_ANGLE" && files.length < 8 && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-16 h-16 rounded-2xl border-2 border-dashed border-[var(--line)] hover:border-[var(--orange)] bg-[var(--card)] flex flex-col items-center justify-center text-[var(--muted)] hover:text-[var(--orange)] transition-all shrink-0 cursor-pointer"
+                >
+                  <Plus size={18} />
+                  <span className="text-[9px] font-bold mt-0.5">Add</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ── RIGHT: Audit Information & Launch Button (5 Cols) ─────── */}
+        <div className="lg:col-span-5 flex flex-col justify-between gap-6 bg-[var(--card)] rounded-3xl p-6 border border-[var(--line)] shadow-sm">
+          
+          <div className="flex flex-col gap-4">
+            <div>
+              <h2 className="text-base font-bold text-[var(--ink)] mb-0.5">
+                Audit Checklist
+              </h2>
+              <p className="text-xs text-[var(--muted)]">
+                The pipeline will automatically audit all uploaded photos for:
+              </p>
             </div>
 
-            {/* ── Dropzone Container ────────────────────────────────────────── */}
-            <div 
-              style={{ 
-                position: "relative", 
-                width: "100%", 
-                minHeight: "320px", 
-                background: "var(--card)", 
-                borderRadius: "32px", 
-                border: `2px dashed ${isDragging ? "var(--orange)" : "var(--line)"}`, 
-                display: "flex", 
-                flexDirection: "column", 
-                alignItems: "center", 
-                justifyContent: "center", 
-                padding: "36px 24px",
-                overflow: "hidden", 
-                transition: "all 0.3s", 
-                boxShadow: isDragging ? "0 12px 40px rgba(255,87,34,0.15)" : "var(--shadow-sm)" 
-              }}
-              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-            >
-              <input 
-                type="file" 
-                multiple={scanMode === "MULTI_ANGLE"}
-                style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", zIndex: selectedFiles.length > 0 ? 0 : 10 }} 
-                accept="image/*" 
-                onChange={(e) => e.target.files && handleFilesAdded(e.target.files)}
-              />
-
-              {selectedFiles.length === 0 ? (
-                <>
-                  <div style={{ width: 76, height: 76, borderRadius: "24px", background: isDragging ? "var(--orange)" : "var(--bg)", color: isDragging ? "#fff" : "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "20px", transition: "all 0.3s", boxShadow: "var(--shadow-sm)" }}>
-                    {scanMode === "MULTI_ANGLE" ? <Layers size={36} /> : <Camera size={36} />}
-                  </div>
-                  
-                  <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 8px 0", color: isDragging ? "var(--orange)" : "var(--ink)" }}>
-                    {scanMode === "MULTI_ANGLE" ? "Upload Product Angles" : "Upload Shelf / Group Photo"}
-                  </h3>
-                  
-                  <p style={{ fontSize: 14, color: "var(--muted)", margin: "0 0 24px 0", maxWidth: "440px", textAlign: "center", lineHeight: 1.5 }}>
-                    {scanMode === "MULTI_ANGLE" 
-                      ? "Drop multiple photos (Front label, Back declarations, Nutrition side). We will merge them into a single evaluation."
-                      : "Drop a group photo containing multiple pre-packaged commodities. YOLOv8 will automatically detect and crop each item."}
-                  </p>
-                  
-                  <div style={{ padding: "12px 32px", background: "var(--ink)", color: "var(--bg)", borderRadius: "100px", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: "8px", boxShadow: "0 4px 15px rgba(0,0,0,0.1)", pointerEvents: "none" }}>
-                    <Plus size={16} />
-                    {scanMode === "MULTI_ANGLE" ? "Select Photos (Front, Back, etc.)" : "Select Group Photo"}
-                  </div>
-                </>
-              ) : (
-                /* ── Uploaded Images Grid Preview ── */
-                <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "24px", zIndex: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <span style={{ fontSize: 14, fontWeight: 800, color: "var(--ink)" }}>
-                        {selectedFiles.length} {selectedFiles.length === 1 ? "Image" : "Images"} Ready
-                      </span>
-                      <span style={{ padding: "3px 8px", borderRadius: "100px", background: "rgba(16,185,129,0.1)", color: "#10b981", fontSize: 11, fontWeight: 800 }}>
-                        {scanMode === "MULTI_ANGLE" ? "Multi-Angle Mode" : "YOLO Auto-Crop Mode"}
-                      </span>
-                    </div>
-
-                    {scanMode === "MULTI_ANGLE" && selectedFiles.length < 6 && (
-                      <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: 12, fontWeight: 700, color: "var(--orange)", cursor: "pointer", background: "rgba(255,87,34,0.08)", padding: "6px 14px", borderRadius: "100px" }}>
-                        <Plus size={14} /> Add Another Angle
-                        <input 
-                          type="file" 
-                          multiple 
-                          accept="image/*" 
-                          style={{ display: "none" }} 
-                          onChange={(e) => e.target.files && handleFilesAdded(e.target.files)} 
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: selectedFiles.length === 1 ? "1fr" : "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px" }}>
-                    {previewUrls.map((url, idx) => (
-                      <motion.div 
-                        key={idx}
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        style={{ position: "relative", aspectRatio: selectedFiles.length === 1 ? "16/9" : "3/4", maxHeight: selectedFiles.length === 1 ? "240px" : "auto", borderRadius: "20px", overflow: "hidden", border: "1px solid var(--line)", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center" }}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={url} alt={`Upload ${idx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        
-                        {/* Panel Tag */}
-                        <div style={{ position: "absolute", bottom: 8, left: 8, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(6px)", color: "#fff", padding: "4px 10px", borderRadius: "8px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", display: "flex", alignItems: "center", gap: "5px" }}>
-                          <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--orange)" }} />
-                          {scanMode === "MULTI_ANGLE" ? `Photo ${idx + 1} • Auto-Classify Panel` : "Group Photo"}
-                        </div>
-
-                        {/* Remove button */}
-                        <button
-                          type="button"
-                          onClick={(e) => handleRemoveFile(idx, e)}
-                          style={{ position: "absolute", top: 8, right: 8, width: 28, height: 28, borderRadius: "50%", background: "rgba(0,0,0,0.6)", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(4px)" }}
-                        >
-                          <X size={14} />
-                        </button>
-                      </motion.div>
-                    ))}
-                  </div>
-
-                  {/* Submit CTA */}
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "8px" }}>
-                    <button
-                      type="button"
-                      onClick={() => { setSelectedFiles([]); setPreviewUrls([]); }}
-                      style={{ padding: "14px 24px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--muted)", fontWeight: 700, fontSize: 14, cursor: "pointer" }}
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      onClick={executePipeline}
-                      style={{ padding: "14px 36px", borderRadius: "100px", border: "none", background: "var(--orange)", color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", gap: "8px", boxShadow: "0 4px 20px rgba(255,87,34,0.3)" }}
-                    >
-                      <Sparkles size={16} />
-                      {scanMode === "MULTI_ANGLE" ? "Run Multi-Angle Audit" : "Run YOLO Group Audit"}
-                      <ArrowRight size={16} />
-                    </button>
-                  </div>
+            {/* Clean Working Checklist */}
+            <div className="flex flex-col gap-2.5">
+              <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-3">
+                <div className="w-7 h-7 rounded-xl bg-[var(--card)] flex items-center justify-center text-[var(--orange)] shrink-0 shadow-2xs">
+                  <CheckCircle2 size={16} />
                 </div>
-              )}
+                <div>
+                  <div className="text-xs font-bold text-[var(--ink)]">LMPC Mandatory Declarations (Rule 6)</div>
+                  <div className="text-[10px] text-[var(--muted)]">MRP (incl. of taxes), Net Qty in SI units, Mfg/Expiry Date</div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-3">
+                <div className="w-7 h-7 rounded-xl bg-[var(--card)] flex items-center justify-center text-[var(--orange)] shrink-0 shadow-2xs">
+                  <CheckCircle2 size={16} />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[var(--ink)]">Origin & Traceability Details</div>
+                  <div className="text-[10px] text-[var(--muted)]">Manufacturer name & address, Country of Origin, Consumer care</div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--line)] flex items-center gap-3">
+                <div className="w-7 h-7 rounded-xl bg-[var(--card)] flex items-center justify-center text-[var(--orange)] shrink-0 shadow-2xs">
+                  <CheckCircle2 size={16} />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-[var(--ink)]">FSSAI & Commodity Identification</div>
+                  <div className="text-[10px] text-[var(--muted)]">Common generic commodity name, 14-digit FSSAI License</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Section */}
+          <div className="pt-4 border-t border-[var(--line)] flex flex-col gap-3">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-[var(--ink)]">
+                {files.length === 0 ? "No photos selected" : `${files.length} ${files.length === 1 ? "Photo" : "Photos"} Ready`}
+              </span>
+              <span className={`text-[11px] ${files.length > 0 ? "text-emerald-600" : "text-[var(--muted)]"}`}>
+                {files.length > 0 ? "Ready to audit" : "Awaiting upload"}
+              </span>
+            </div>
+
+            {/* Inline Error Notice */}
+            {error && (
+              <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs font-semibold flex items-start gap-2.5">
+                <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-500" />
+                <div className="flex-1">
+                  <p className="font-bold mb-0.5">Audit Request Failed</p>
+                  <p className="text-[11px] opacity-90 leading-tight">{error}</p>
+                </div>
+                <button 
+                  type="button" 
+                  onClick={() => setError(null)} 
+                  className="p-1 rounded hover:bg-red-500/20 text-current"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={files.length === 0 || isScanning}
+              onClick={startInspection}
+              className={`w-full py-3.5 rounded-2xl font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition-all ${
+                files.length > 0 && !isScanning
+                  ? "bg-[var(--orange)] hover:bg-[#e02000] text-white shadow-lg shadow-[var(--orange)]/25 hover:scale-[1.01] active:scale-95 cursor-pointer"
+                  : "bg-[var(--bg-2)] text-[var(--muted)] opacity-50 cursor-not-allowed"
+              }`}
+            >
+              <Zap size={15} className="fill-current" />
+              <span>Start Compliance Audit ({files.length} Photos)</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      {/* ── Scanning Modal ────────────────────────────────────────────── */}
+      <AnimatePresence>
+        {isScanning && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-white"
+          >
+            <div className="w-full max-w-sm flex flex-col items-center text-center">
+              <div className="relative w-20 h-20 mb-6 flex items-center justify-center">
+                <motion.div
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+                  className="absolute inset-0 rounded-full border-2 border-dashed border-[var(--orange)]"
+                />
+                <div className="w-12 h-12 rounded-full bg-[var(--orange)]/20 flex items-center justify-center text-[var(--orange)]">
+                  <Scan size={24} className="animate-pulse" />
+                </div>
+              </div>
+
+              <h2 className="text-xl font-bold mb-1 tracking-tight">
+                Auditing Package Compliance
+              </h2>
+              <p className="text-xs text-stone-300 mb-6 h-5">
+                {scanStep}
+              </p>
+
+              {/* Progress Bar */}
+              <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden mb-2">
+                <motion.div
+                  className="h-full bg-[var(--orange)]"
+                  initial={{ width: "10%" }}
+                  animate={{ width: `${scanProgress}%` }}
+                  transition={{ ease: "easeInOut" }}
+                />
+              </div>
+
+              <span className="text-[11px] text-stone-400 font-mono">
+                {scanProgress}% Processed
+              </span>
             </div>
           </motion.div>
         )}
 
-        {/* ── Processing & Status Visualizer ───────────────────────────────── */}
-        {pipelineState !== "IDLE" && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            style={{ width: "100%", maxWidth: "1000px", background: "var(--card)", borderRadius: "32px", border: "1px solid var(--line)", display: "flex", overflow: "hidden", minHeight: "520px", boxShadow: "var(--shadow-sm)" }}
-          >
-            {/* Left: Images Preview Strip */}
-            <div style={{ width: "50%", borderRight: "1px solid var(--line)", background: "var(--bg)", padding: "32px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative" }}>
-              {pipelineState === "PROCESSING" && (
-                <motion.div 
-                  animate={{ top: ["0%", "100%", "0%"] }}
-                  transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                  style={{ position: "absolute", left: 0, width: "100%", height: "2px", background: "var(--orange)", zIndex: 20, boxShadow: "0 0 15px var(--orange)" }} 
-                />
-              )}
-              
-              <div style={{ position: "relative", width: "100%", maxWidth: "320px", aspectRatio: "3/4", borderRadius: "20px", overflow: "hidden", border: "1px solid var(--line)", boxShadow: "0 10px 30px rgba(0,0,0,0.1)", background: "var(--card)" }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={previewUrls[0] || ""} alt="Scanned Evidence" style={{ width: "100%", height: "100%", objectFit: "contain", padding: 8 }} />
-                {pipelineState === "PROCESSING" && (
-                  <div style={{ position: "absolute", inset: 0, background: "var(--orange)", mixBlendMode: "color", opacity: 0.15 }} className="animate-pulse" />
-                )}
-              </div>
-
-              {previewUrls.length > 1 && (
-                <div style={{ display: "flex", gap: "8px", marginTop: "16px" }}>
-                  {previewUrls.slice(1, 4).map((url, i) => (
-                    <div key={i} style={{ width: 44, height: 44, borderRadius: 10, overflow: "hidden", border: "1px solid var(--line)" }}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={url} alt="angle" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    </div>
-                  ))}
-                  {previewUrls.length > 4 && (
-                    <div style={{ width: 44, height: 44, borderRadius: 10, background: "var(--card)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800, color: "var(--muted)" }}>
-                      +{previewUrls.length - 4}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div style={{ marginTop: "20px", display: "flex", alignItems: "center", gap: "8px", fontSize: 11, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                <Eye size={14} /> Evidence Payload ({selectedFiles.length} {selectedFiles.length === 1 ? "Image" : "Images"})
-              </div>
-            </div>
-
-            {/* Right: Pipeline Steps / Error */}
-            <div style={{ width: "50%", padding: "40px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-              {pipelineState === "ERROR" ? (
-                <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
-                  <div style={{ width: 64, height: 64, borderRadius: "50%", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 24 }}>
-                    <ShieldAlert size={32} />
-                  </div>
-                  <h3 style={{ fontSize: 24, fontWeight: 800, margin: "0 0 12px 0", color: "#ef4444" }}>Scan Rejected</h3>
-                  <p style={{ fontSize: 15, color: "var(--muted)", margin: "0 0 32px 0", lineHeight: 1.5 }}>
-                    {uploadError}
-                  </p>
-                  <button 
-                    type="button"
-                    onClick={() => { setPipelineState("IDLE"); setSelectedFiles([]); setPreviewUrls([]); }}
-                    style={{ padding: "12px 32px", background: "var(--ink)", color: "var(--bg)", borderRadius: "100px", fontWeight: 700, fontSize: 14, cursor: "pointer", border: "none" }}
-                    className="hover:scale-105 transition-transform"
-                  >
-                    Try Again
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 32px 0", display: "flex", alignItems: "center", gap: "12px" }}>
-                    {pipelineState === "PROCESSING" ? (
-                      <><div style={{ width: 12, height: 12, borderRadius: "50%", background: "var(--orange)", boxShadow: "0 0 10px var(--orange)" }} className="animate-pulse" /> Processing Analysis</>
-                    ) : (
-                      <><div style={{ width: 12, height: 12, borderRadius: "50%", background: "#10b981", boxShadow: "0 0 10px #10b981" }} /> Analysis Complete</>
-                    )}
-                  </h3>
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: "24px", position: "relative" }}>
-                    <div style={{ position: "absolute", left: 24, top: 24, bottom: 24, width: 2, background: "var(--line)", zIndex: 0 }} />
-                    
-                    {stages.map((stage) => {
-                      const isActive = currentStage === stage.id;
-                      const isDone = currentStage > stage.id || pipelineState === "COMPLETE";
-
-                      return (
-                        <div key={stage.id} style={{ position: "relative", zIndex: 10, display: "flex", gap: "16px", alignItems: "flex-start" }}>
-                          <div style={{ 
-                            width: 48, height: 48, borderRadius: "16px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.3s",
-                            background: isDone ? "rgba(16, 185, 129, 0.1)" : isActive ? "var(--orange)" : "var(--bg)",
-                            color: isDone ? "#10b981" : isActive ? "#fff" : "var(--muted)",
-                            border: isDone ? "1px solid rgba(16, 185, 129, 0.2)" : isActive ? "none" : "1px solid var(--line)",
-                            boxShadow: isActive ? "0 4px 15px rgba(255,87,34,0.3)" : "none"
-                          }}>
-                            {isDone ? <CheckCircle size={20} /> : stage.icon}
-                          </div>
-                          <div style={{ paddingTop: 4 }}>
-                            <h4 style={{ fontSize: 16, fontWeight: 800, margin: "0 0 4px 0", color: isActive ? "var(--orange)" : isDone ? "var(--ink)" : "var(--muted)" }}>
-                              {stage.name}
-                            </h4>
-                            <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>{stage.desc}</p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
-          </motion.div>
+        {/* Error Toast */}
+        {error && (
+          <div className="fixed bottom-6 right-6 p-4 rounded-2xl bg-red-600 text-white text-xs font-bold shadow-2xl flex items-center gap-2 z-50">
+            <AlertCircle size={16} />
+            <span>{error}</span>
+            <button onClick={() => setError(null)} className="ml-2 hover:opacity-75">
+              <X size={14} />
+            </button>
+          </div>
         )}
       </AnimatePresence>
     </div>

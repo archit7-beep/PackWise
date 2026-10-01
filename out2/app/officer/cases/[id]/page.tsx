@@ -3,19 +3,19 @@ import React, { useState, useEffect } from "react";
 import { 
   ArrowLeft, Download, ShieldAlert, AlertTriangle, CheckCircle, Clock, 
   Info, ExternalLink, Sparkles, Scale, FileText, CheckSquare, RefreshCw, XCircle, AlertCircle, BrainCircuit,
-  ChevronLeft, ChevronRight, Layers, Eye
+  ChevronLeft, ChevronRight, Layers, Eye, X, Zap
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { api } from "@/lib/api";
+import { motion, AnimatePresence } from "framer-motion";
+import { api, getMediaUrl } from "@/lib/api";
 
 const MOCK_CASE = {
   brand: "Colgate",
   product: "Toothpaste",
   premises: "Uploaded from field",
   date: new Date().toISOString(),
-  inspector: "OFF-8239 (NS)",
+  inspector: "Officer A. K. Sharma (LMO-MH-4081)",
   score: "85%",
   status: "Needs Review",
   rule_pack_version: "v2-2026.09-api",
@@ -103,11 +103,15 @@ const MOCK_CASE = {
 
 export default function CaseDetails() {
   const params = useParams();
+  const searchParams = useSearchParams();
+  const executionTime = searchParams ? searchParams.get('time') : null;
   const caseId = params.id as string;
   const [mounted, setMounted] = useState(false);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
+  const [dismissOfflineBanner, setDismissOfflineBanner] = useState(false);
   const [activeTab, setActiveTab] = useState<"ALL" | "FAIL" | "REVIEW" | "PASS" | "EXEMPT" | "AUDIT">("ALL");
   const [selectedImageIdx, setSelectedImageIdx] = useState<number>(0);
 
@@ -212,12 +216,9 @@ export default function CaseDetails() {
 
     const rawImages = res.images || [];
     const allImages: { url: string; side: string }[] = rawImages.map((img: any) => {
-      let p = img.storage_path || img.image_url || img;
-      if (p && typeof p === 'string' && !p.startsWith('http')) {
-        p = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + '/' + p;
-      }
+      const rawPath = img.storage_path || img.image_url || img;
       return {
-        url: p,
+        url: getMediaUrl(rawPath),
         side: img.side || 'Evidence Angle'
       };
     });
@@ -470,7 +471,7 @@ export default function CaseDetails() {
       product: typeof metrology.generic_name_of_commodity === 'object' && metrology.generic_name_of_commodity ? metrology.generic_name_of_commodity.value || "Toothpaste" : metrology.generic_name_of_commodity || "Toothpaste",
       premises: "Uploaded from field",
       date: res.created_at ? new Date(res.created_at).toLocaleString() : new Date().toLocaleString(),
-      inspector: "Current Officer",
+      inspector: "Officer A. K. Sharma (LMO-MH-4081)",
       score: comp?.score != null ? `${comp.score}%` : "—",
       status: mappedStatus,
       rule_pack_version: comp?.rule_pack_version || "v2-2026.09-api",
@@ -529,6 +530,7 @@ export default function CaseDetails() {
         if (res) {
           const mapped = mapApiResponse(res);
           setData(mapped);
+          setIsOfflineMode(false);
           setIsProcessing(mapped._isProcessing);
           if (!mapped._isProcessing || mapped._isFailed) {
             clearInterval(pollInterval);
@@ -537,6 +539,7 @@ export default function CaseDetails() {
         }
       } catch (err) {
         console.log("API error, falling back to structured V2 mock payload", err);
+        setIsOfflineMode(true);
         setData(MOCK_CASE as any);
         setLoading(false);
         clearInterval(pollInterval);
@@ -590,6 +593,44 @@ export default function CaseDetails() {
       
       <style>{`#nav { display: none !important; }`}</style>
 
+      {/* Offline Alert Banner */}
+      {isOfflineMode && !dismissOfflineBanner && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-center justify-between p-3.5 px-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-semibold shadow-sm"
+        >
+          <div className="flex items-center gap-3">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+            <span>
+              <strong>Offline Mode:</strong> Metrology backend service is asleep or unreachable. Displaying cached inspection record.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setLoading(true);
+                api.getInspection(caseId).then(res => {
+                  if (res) {
+                    setData(mapApiResponse(res));
+                    setIsOfflineMode(false);
+                  }
+                }).catch(() => setIsOfflineMode(true)).finally(() => setLoading(false));
+              }}
+              className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold transition-all cursor-pointer shadow-sm"
+            >
+              Retry Connection
+            </button>
+            <button
+              onClick={() => setDismissOfflineBanner(true)}
+              className="p-1.5 rounded-xl hover:bg-amber-500/20 text-current transition-all"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </motion.div>
+      )}
+
       {/* Header */}
       <motion.div 
         initial={{ opacity: 0, y: -20 }} 
@@ -625,6 +666,22 @@ export default function CaseDetails() {
                 {currentStatus === "Approved" ? <CheckCircle size={14} /> : currentStatus === "Needs Review" ? <Clock size={14} /> : <ShieldAlert size={14} />}
                 {currentStatus}
               </span>
+
+              {/* Execution / Turnaround Time Badge */}
+              {executionTime && (
+                <span 
+                  style={{ 
+                    padding: "4px 10px", borderRadius: "100px", fontSize: 11, fontWeight: 800, 
+                    display: "flex", alignItems: "center", gap: 5,
+                    background: "rgba(245, 158, 11, 0.12)",
+                    color: "#d97706", border: "1px solid rgba(245, 158, 11, 0.3)",
+                    fontFamily: "var(--font-mono, monospace)"
+                  }}
+                >
+                  <Zap size={13} className="text-amber-500 fill-amber-500" />
+                  <span>Audited in {executionTime}</span>
+                </span>
+              )}
             </div>
             <p style={{ fontSize: 14, fontWeight: 500, color: "var(--muted)", margin: 0 }}>
               {currentBrand} — {currentName} • Inspected at {data.premises}
@@ -901,167 +958,171 @@ export default function CaseDetails() {
             </div>
           </div>
 
-          {/* ── Packaging & Disposal Section ── */}
+          {/* ── Packaging & Sustainability Section ── */}
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {/* 4 Cards Row */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px" }}>
+            {/* Top 4 Metrics Ribbon */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "12px" }}>
               {/* Packaging Type */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "18px 16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)" }}>
-                <div style={{ fontSize: "24px", marginBottom: "10px" }}>♻️</div>
-                <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "6px" }}>
-                  Packaging Type
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>♻️</div>
+                  <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
+                    Packaging Type
+                  </div>
+                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                    {data.sustainability?.packaging_type || "Flexible Packaging"}
+                  </div>
                 </div>
-                <div style={{ fontSize: "16px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", marginBottom: "4px" }}>
-                  {data.sustainability?.packaging_type || "Tetra Pak"}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.4 }}>
-                  {data.sustainability?.material_description || "Multi-layer laminate"}
+                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
+                  {data.sustainability?.material_description || "Standard Commercial Material"}
                 </div>
               </div>
 
               {/* Recyclability */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "18px 16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)" }}>
-                <div style={{ fontSize: "24px", marginBottom: "10px" }}>🌱</div>
-                <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "6px" }}>
-                  Recyclability
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>🌱</div>
+                  <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
+                    Recyclability
+                  </div>
+                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                    {data.sustainability?.recyclable || "Recyclable"}
+                  </div>
                 </div>
-                <div style={{ fontSize: "16px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", marginBottom: "4px" }}>
-                  {data.sustainability?.recyclable || "Recyclable"}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.4 }}>
-                  {data.sustainability?.recycling_detail || "Drop at collection centres"}
+                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
+                  {data.sustainability?.recycling_detail || "Drop at dry waste centers"}
                 </div>
               </div>
 
               {/* Carbon Footprint */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "18px 16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)" }}>
-                <div style={{ fontSize: "24px", marginBottom: "10px" }}>💨</div>
-                <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "6px" }}>
-                  Carbon Footprint
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>💨</div>
+                  <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
+                    Carbon Footprint
+                  </div>
+                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                    {data.sustainability?.carbon_footprint || "Low"}
+                  </div>
                 </div>
-                <div style={{ fontSize: "16px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", marginBottom: "4px" }}>
-                  {data.sustainability?.carbon_footprint || "Low"}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.4 }}>
-                  {data.sustainability?.carbon_footprint_detail || "~0.9 kg CO₂e/litre"}
+                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
+                  {data.sustainability?.carbon_footprint_detail || "~1.0 kg CO₂e/unit"}
                 </div>
               </div>
 
               {/* Disposal */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "18px 16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)" }}>
-                <div style={{ fontSize: "24px", marginBottom: "10px" }}>🗑️</div>
-                <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "6px" }}>
-                  Disposal
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>🗑️</div>
+                  <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
+                    Disposal
+                  </div>
+                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                    {data.sustainability?.disposal || "Segregate"}
+                  </div>
                 </div>
-                <div style={{ fontSize: "16px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", marginBottom: "4px" }}>
-                  {data.sustainability?.disposal || "Segregate"}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.4 }}>
+                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
                   {data.sustainability?.disposal_bin || "Dry waste bin"}
                 </div>
               </div>
             </div>
 
-            {/* Disposal Guide Big Banner */}
+            {/* Disposal Guide & Sustainability Score Card */}
             <div style={{
               background: "var(--card)",
               borderRadius: "28px",
-              padding: "24px 28px",
+              padding: "24px",
               border: "1px solid var(--line)",
-              boxShadow: "0 20px 50px rgba(0,0,0,0.06)",
-              display: "grid",
-              gridTemplateColumns: "1fr auto",
-              gap: "24px",
-              alignItems: "center"
+              boxShadow: "0 12px 35px rgba(0,0,0,0.04)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "18px"
             }}>
-              <div>
-                <h3 style={{ fontSize: "22px", fontFamily: "var(--display)", fontWeight: 900, color: "var(--ink)", margin: "0 0 8px 0" }}>
-                  Disposal Guide
-                </h3>
-                <p style={{ fontSize: "13px", color: "var(--muted)", lineHeight: 1.5, margin: "0 0 16px 0", maxWidth: "560px" }}>
-                  {data.sustainability?.disposal_instructions || `${currentBrand} ${currentName} comes in ${data.sustainability?.packaging_type || 'Tetra Pak'} packaging. Rinse, flatten, and place in the dry waste / recyclables bin. Do not mix with wet waste.`}
-                </p>
-
-                {/* Step pills */}
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  {(data.sustainability?.steps || ["Rinse Empty Pack", "Flatten Before Disposal", "Dry Waste Bin", "Tetra Pak Facility"]).map((step: string, idx: number) => (
-                    <span 
-                      key={idx}
-                      style={{
-                        padding: "6px 14px",
-                        background: "var(--bg-2)",
-                        border: "1px solid var(--line)",
-                        borderRadius: "100px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        color: "var(--ink)"
-                      }}
-                    >
-                      {step}
-                    </span>
-                  ))}
+              {/* Top Header Row with Title + Sustainability Score Badge aligned cleanly */}
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "16px" }}>
+                <div>
+                  <h3 style={{ fontSize: "20px", fontFamily: "var(--display)", fontWeight: 900, color: "var(--ink)", margin: "0 0 4px 0" }}>
+                    Disposal & Sustainability Guide
+                  </h3>
+                  <p style={{ fontSize: "12px", color: "var(--muted)", margin: 0 }}>
+                    Recommended waste segregation and recycling instructions.
+                  </p>
                 </div>
 
-                {/* Unconfirmed / Heuristic Estimate Disclaimer */}
-                {(data.sustainability?.is_estimated || data.sustainability?.source === "DETERMINISTIC_RULES") && (
-                  <div style={{ 
-                    marginTop: "16px", 
-                    padding: "10px 14px", 
-                    borderRadius: "14px", 
-                    background: "rgba(245, 158, 11, 0.08)", 
-                    border: "1px solid rgba(245, 158, 11, 0.25)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px"
-                  }}>
-                    <AlertTriangle size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--ink)", lineHeight: 1.4 }}>
-                      <strong style={{ color: "#d97706" }}>Estimated Profile:</strong> This packaging & disposal data is heuristically estimated based on standard commodity norms. It is not visually confirmed by VLM and may not be exact.
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Sustainability Score Badge */}
-              <div style={{
-                background: "linear-gradient(135deg, rgba(240, 253, 244, 0.95), rgba(220, 252, 231, 0.7))",
-                border: "1px solid rgba(187, 247, 208, 0.9)",
-                borderRadius: "24px",
-                padding: "18px 22px",
-                display: "flex",
-                alignItems: "center",
-                gap: "16px",
-                minWidth: "250px"
-              }}>
+                {/* Score Pill Badge */}
                 <div style={{
-                  width: "48px",
-                  height: "48px",
-                  borderRadius: "50%",
-                  background: "rgba(34, 197, 94, 0.18)",
+                  background: "linear-gradient(135deg, rgba(240, 253, 244, 0.95), rgba(220, 252, 231, 0.7))",
+                  border: "1px solid rgba(187, 247, 208, 0.9)",
+                  borderRadius: "100px",
+                  padding: "8px 18px",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "24px"
+                  gap: "10px"
                 }}>
-                  🌍
-                </div>
-                <div>
-                  <div style={{ fontSize: "11px", fontWeight: 800, color: "#166534", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                    Sustainability Score
-                  </div>
+                  <span style={{ fontSize: "18px" }}>🌍</span>
                   <div style={{ display: "flex", alignItems: "baseline", gap: "3px" }}>
-                    <span style={{ fontSize: "32px", fontWeight: 900, color: "#16a34a", fontFamily: "var(--display)", lineHeight: 1 }}>
-                      {data.sustainability?.eco_score || 78}
+                    <span style={{ fontSize: "11px", fontWeight: 800, color: "#166534", textTransform: "uppercase", letterSpacing: "0.05em", marginRight: "4px" }}>
+                      Score
                     </span>
-                    <span style={{ fontSize: "14px", fontWeight: 800, color: "#166534" }}>
+                    <span style={{ fontSize: "20px", fontWeight: 900, color: "#16a34a", fontFamily: "var(--display)", lineHeight: 1 }}>
+                      {data.sustainability?.eco_score || 75}
+                    </span>
+                    <span style={{ fontSize: "12px", fontWeight: 800, color: "#166534" }}>
                       /100
                     </span>
                   </div>
-                  <div style={{ fontSize: "10px", fontWeight: 600, color: "#15803d", marginTop: "2px" }}>
-                    {data.sustainability?.eco_rating || "Above average — Recyclable packaging"}
-                  </div>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#15803d", paddingLeft: "6px", borderLeft: "1px solid rgba(22, 101, 52, 0.2)" }}>
+                    {data.sustainability?.eco_rating || "Standard recyclable"}
+                  </span>
                 </div>
               </div>
+
+              {/* Instructions Paragraph */}
+              <p style={{ fontSize: "13px", color: "var(--ink)", lineHeight: 1.6, margin: 0, opacity: 0.85 }}>
+                {data.sustainability?.disposal_instructions || `${currentBrand} ${currentName} comes in ${data.sustainability?.packaging_type || 'Flexible Packaging'} packaging. Rinse, flatten, and place in the dry waste / recyclables bin. Do not mix with wet waste.`}
+              </p>
+
+              {/* Step Pills */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {(data.sustainability?.steps || ["Empty Contents", "Segregate Cleanly", "Dry Waste Bin"]).map((step: string, idx: number) => (
+                  <span 
+                    key={idx}
+                    style={{
+                      padding: "6px 14px",
+                      background: "var(--bg-2)",
+                      border: "1px solid var(--line)",
+                      borderRadius: "100px",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      color: "var(--ink)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px"
+                    }}
+                  >
+                    <span style={{ width: "5px", height: "5px", borderRadius: "50%", background: "var(--orange)" }} />
+                    {step}
+                  </span>
+                ))}
+              </div>
+
+              {/* Estimated Profile Note */}
+              {(data.sustainability?.is_estimated || data.sustainability?.source === "DETERMINISTIC_RULES") && (
+                <div style={{ 
+                  padding: "10px 14px", 
+                  borderRadius: "14px", 
+                  background: "rgba(245, 158, 11, 0.08)", 
+                  border: "1px solid rgba(245, 158, 11, 0.25)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px"
+                }}>
+                  <AlertTriangle size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--ink)", lineHeight: 1.4 }}>
+                    <strong style={{ color: "#d97706" }}>Estimated Profile:</strong> This packaging & disposal data is heuristically estimated based on standard commodity norms.
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 

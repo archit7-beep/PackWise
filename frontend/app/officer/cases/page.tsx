@@ -66,6 +66,18 @@ function mapInspectionToCase(insp: any) {
     bg = "bg-blue-500/10";
   }
 
+  let turnaroundTime: string | null = null;
+  if (insp.created_at && (comp?.evaluated_at || insp.updated_at)) {
+    const start = new Date(insp.created_at).getTime();
+    const end = new Date(comp?.evaluated_at || insp.updated_at).getTime();
+    if (end >= start) {
+      const diff = (end - start) / 1000;
+      if (diff > 0 && diff < 300) {
+        turnaroundTime = `${diff.toFixed(1)}s`;
+      }
+    }
+  }
+
   const dateObj = new Date(insp.created_at);
   const dateString = dateObj.toLocaleString("en-IN", {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
@@ -83,6 +95,7 @@ function mapInspectionToCase(insp: any) {
     bg,
     timestamp: dateObj,
     dateString,
+    turnaroundTime,
   };
 }
 
@@ -106,11 +119,57 @@ export default function CasesList() {
       mapped.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
       setCases(mapped);
     } catch (err: any) {
-      setError("Failed to load inspections from backend.");
-      console.error(err);
+      const msg = err?.message || "Backend server is asleep or unreachable. Please verify the backend service is running.";
+      setError(msg);
+      console.error("Inspections fetch error:", err);
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadDemoData = () => {
+    setError(null);
+    setCases([
+      {
+        id: "demo-kwality-toast",
+        shortId: "KW-9421",
+        brand: "Kwality",
+        product: "Premium Sweet Toast (100g)",
+        premises: "Reliance Fresh, Pune",
+        score: "94%",
+        status: "Compliant",
+        sColor: "text-emerald-500",
+        bg: "bg-emerald-500/10",
+        timestamp: new Date(),
+        dateString: "Demo Record",
+      },
+      {
+        id: "demo-dove-shampoo",
+        shortId: "DV-8812",
+        brand: "Dove",
+        product: "Daily Shine Shampoo 1L",
+        premises: "D-Mart Hypermarket, Mumbai",
+        score: "92%",
+        status: "Compliant",
+        sColor: "text-emerald-500",
+        bg: "bg-emerald-500/10",
+        timestamp: new Date(Date.now() - 3600000),
+        dateString: "Demo Record",
+      },
+      {
+        id: "demo-haldirams-namkeen",
+        shortId: "HD-7734",
+        brand: "Haldiram's",
+        product: "Aloo Bhujia 400g",
+        premises: "Local Kirana Store, Thane",
+        score: "68%",
+        status: "Non Compliant",
+        sColor: "text-red-500",
+        bg: "bg-red-500/10",
+        timestamp: new Date(Date.now() - 7200000),
+        dateString: "Demo Record",
+      }
+    ]);
   };
 
   useEffect(() => {
@@ -147,7 +206,7 @@ export default function CasesList() {
             Inspection Database
           </h1>
           <p className="text-[var(--muted)] text-[15px]">
-            {loading ? "Loading..." : `${filteredData.length} total records found.`}
+            {loading ? "Loading records..." : error ? "Connection paused / offline mode" : `${filteredData.length} total records found.`}
           </p>
         </div>
         
@@ -155,12 +214,9 @@ export default function CasesList() {
           <button 
             onClick={fetchCases}
             className="flex items-center justify-center p-2.5 rounded-xl border border-[var(--line)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg-2)] transition-colors shadow-sm"
-            title="Refresh"
+            title="Refresh Database"
           >
             <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
-          </button>
-          <button className="flex items-center justify-center p-2.5 rounded-xl border border-[var(--line)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--bg-2)] transition-colors shadow-sm">
-            <Download size={18} />
           </button>
           <Link href="/officer/scan" className="flex flex-1 md:flex-none items-center justify-center gap-2 bg-[var(--orange)] text-white px-6 py-2.5 rounded-xl font-bold text-[14px] hover:scale-105 hover:shadow-[0_8px_20px_rgba(255,87,34,0.3)] transition-all">
             <ScanLine size={18} />
@@ -217,24 +273,49 @@ export default function CasesList() {
         </div>
         
         {/* Table Body */}
-        <div className="flex flex-col flex-1 relative">
+        <div className="flex flex-col flex-1 relative min-h-[380px]">
           
           {/* Loading state */}
           {loading && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)]">
-              <RefreshCw size={32} className="animate-spin mb-4 opacity-40" />
-              <p className="text-[15px] font-bold">Loading inspections...</p>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)] bg-[var(--bg)]/80 backdrop-blur-sm z-10">
+              <RefreshCw size={36} className="animate-spin mb-4 text-[var(--orange)] opacity-80" />
+              <p className="text-[15px] font-bold text-[var(--ink)]">Connecting to PackWise API...</p>
+              <p className="text-[12px] text-[var(--muted)] mt-1">Retrieving verified inspections</p>
             </div>
           )}
 
-          {/* Error state */}
+          {/* Prominent Error / Backend Asleep state */}
           {!loading && error && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)]">
-              <ShieldOff size={48} className="mb-4 opacity-20" strokeWidth={1} />
-              <p className="text-[15px] font-bold text-red-500">{error}</p>
-              <button onClick={fetchCases} className="mt-4 text-[13px] font-bold text-[var(--orange)] hover:underline">
-                Retry
-              </button>
+            <div className="flex flex-col items-center justify-center p-8 md:p-12 text-center my-auto">
+              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-4 shadow-inner">
+                <AlertTriangle size={32} />
+              </div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 text-xs font-bold mb-3">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                Backend Server Unreachable / Asleep
+              </div>
+              <h3 className="text-lg font-bold text-[var(--ink)] mb-2 max-w-md">
+                Unable to reach PackWise Metrology API
+              </h3>
+              <p className="text-xs text-[var(--muted)] max-w-md mb-6 leading-relaxed">
+                {error}
+              </p>
+              
+              <div className="flex items-center gap-3 flex-wrap justify-center">
+                <button 
+                  onClick={fetchCases} 
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--orange)] text-white text-xs font-bold hover:opacity-90 shadow-md transition-all cursor-pointer"
+                >
+                  <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+                  Retry Connection
+                </button>
+                <button 
+                  onClick={loadDemoData} 
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--card)] text-[var(--ink)] text-xs font-bold hover:bg-[var(--bg-2)] transition-all cursor-pointer"
+                >
+                  Load Demo Inspections
+                </button>
+              </div>
             </div>
           )}
 
@@ -302,7 +383,14 @@ export default function CasesList() {
                   </div>
                   
                   <div className="col-span-2 text-right pr-2 flex justify-end items-center gap-4">
-                    <span className="text-[13px] font-medium text-[var(--muted)]">{caseItem.dateString}</span>
+                    <div className="flex flex-col items-end">
+                      <span className="text-[13px] font-medium text-[var(--muted)]">{caseItem.dateString}</span>
+                      {caseItem.turnaroundTime && (
+                        <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                          ⚡ {caseItem.turnaroundTime}
+                        </span>
+                      )}
+                    </div>
                     <MoreHorizontal size={16} className="text-[var(--line)] group-hover:text-[var(--ink)] transition-colors" />
                   </div>
                 </motion.div>

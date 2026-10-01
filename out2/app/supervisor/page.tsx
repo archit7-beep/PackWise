@@ -9,14 +9,14 @@ import {
   ChevronDown, Filter, UserPlus, Download, CheckCircle, MapPin,
   X, ClipboardList
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, getMediaUrl } from "@/lib/api";
 
 // Mock Data tailored for PackWise
 const INSPECTIONS = [
-  { id: "INS-001", officer: "Pranav Kumar", initials: "PK", role: "Senior Inspector", premise: "Reliance Smart Point", status: "Approved", time: "09:30 AM", type: "Visual", date: "Oct 24" },
-  { id: "INS-002", officer: "Aarav Sharma", initials: "AS", role: "Field Officer", premise: "Local Kirana (Andheri)", status: "Pending", time: "11:15 AM", type: "Full Audit", date: "Oct 24" },
+  { id: "INS-001", officer: "Officer A. K. Sharma", initials: "AKS", role: "Inspector", premise: "Reliance Smart Point", status: "Approved", time: "09:30 AM", type: "Visual", date: "Oct 24" },
+  { id: "INS-002", officer: "Officer A. K. Sharma", initials: "AKS", role: "Inspector", premise: "Local Kirana (Andheri)", status: "Pending", time: "11:15 AM", type: "Full Audit", date: "Oct 24" },
   { id: "INS-003", officer: "Priya Desai", initials: "PD", role: "Inspector", premise: "Croma Electronics", status: "Flagged", time: "01:45 PM", type: "Visual", date: "Oct 24" },
-  { id: "INS-004", officer: "Rahul Singh", initials: "RS", role: "Field Officer", premise: "D-Mart Powai", status: "Approved", time: "03:00 PM", type: "Weighing", date: "Oct 24" },
+  { id: "INS-004", officer: "Rahul Singh", initials: "RS", role: "Inspector", premise: "D-Mart Powai", status: "Approved", time: "03:00 PM", type: "Weighing", date: "Oct 24" },
   { id: "INS-005", officer: "Unassigned", initials: "?", role: "", premise: "Big Bazaar (Malad)", status: "Pending", time: "-", type: "Full Audit", date: "Oct 25" },
 ];
 
@@ -26,10 +26,9 @@ const VIOLATIONS = [
 ];
 
 const OFFICERS = [
-  { name: "Pranav Kumar", initials: "PK", role: "Senior Inspector", done: 8, total: 10, zone: "South Mumbai", status: "Active", accuracy: "98%" },
-  { name: "Aarav Sharma", initials: "AS", role: "Field Officer", done: 4, total: 12, zone: "Andheri West", status: "In Field", accuracy: "89%" },
+  { name: "Officer A. K. Sharma", initials: "AKS", role: "Legal Metrology Officer", done: 12, total: 14, zone: "South Mumbai / HQ", status: "Active", accuracy: "98%" },
   { name: "Priya Desai", initials: "PD", role: "Inspector", done: 9, total: 10, zone: "Powai", status: "Active", accuracy: "95%" },
-  { name: "Rahul Singh", initials: "RS", role: "Field Officer", done: 2, total: 8, zone: "Navi Mumbai", status: "Offline", accuracy: "91%" },
+  { name: "Rahul Singh", initials: "RS", role: "Inspector", done: 2, total: 8, zone: "Navi Mumbai", status: "Offline", accuracy: "91%" },
   { name: "Vikram Malhotra", initials: "VM", role: "Lead Auditor", done: 15, total: 15, zone: "Thane", status: "Active", accuracy: "99%" },
 ];
 
@@ -52,6 +51,7 @@ const itemVariants: Variants = {
 
 export default function SupervisorDashboard() {
   const [mounted, setMounted] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("Dashboard");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -63,9 +63,11 @@ export default function SupervisorDashboard() {
   const [reviewCaseData, setReviewCaseData] = useState<any>(null);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [supervisorNotifs, setSupervisorNotifs] = useState<any[]>([]);
+  const [unreadSupervisorCount, setUnreadSupervisorCount] = useState(0);
   const searchRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [inspections, setInspections] = useState<any[]>(INSPECTIONS);
+  const [inspections, setInspections] = useState<any[]>([]);
 
   // Chatbot state
   const [chatInput, setChatInput] = useState("");
@@ -135,15 +137,24 @@ export default function SupervisorDashboard() {
     caseData: inspections.find(i => i.premise === v.premise) || inspections[0]
   }));
 
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
   useEffect(() => {
     setMounted(true);
+    const role = localStorage.getItem("userRole");
+    if (!role || (role !== "supervisor" && role !== "admin")) {
+      window.location.href = "/login";
+      return;
+    }
+    setIsAuthenticated(true);
+    setLoading(true);
     api.getInspections().then(res => {
       if (res && res.length > 0) {
         setInspections(res.map((r) => {
-          const comp = r.compliance_result;
+          const comp = r.compliance_result as any;
           let mappedStatus = "Pending";
           if (r.status === "COMPLETED") {
-             if (comp?.status === "FAIL") mappedStatus = "Flagged";
+             if (comp?.status === "FAIL" || comp?.verdict === "non_compliant") mappedStatus = "Flagged";
              else mappedStatus = "Approved";
           }
           const bName = (r.product_data as any)?.metrology?.brand_name;
@@ -151,24 +162,22 @@ export default function SupervisorDashboard() {
           const bVal = (bName && typeof bName === 'object' && 'value' in bName) ? bName.value : (bName || '');
           const gVal = (gName && typeof gName === 'object' && 'value' in gName) ? gName.value : (gName || '');
 
-          let imgPath = r.images?.[0]?.storage_path;
-          if (imgPath && !imgPath.startsWith('http')) {
-            imgPath = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + (imgPath.startsWith('/') ? '' : '/') + imgPath;
-          }
+          const rawImg = r.images?.[0]?.storage_path;
+          const imgPath = rawImg ? getMediaUrl(rawImg) : null;
 
           const violationsList = comp?.violations || [];
           const violationsReason = violationsList.length > 0
             ? violationsList.map((v: any) => v.message || v.rule_name || v.title).join(". ")
-            : comp?.status === "FAIL"
+            : comp?.status === "FAIL" || comp?.verdict === "non_compliant"
               ? "Non-compliance detected under Legal Metrology (Packaged Commodities) Rules."
               : "All statutory declarations verified compliant.";
 
           return {
             id: r.id.slice(0, 8).toUpperCase(),
             fullId: r.id,
-            officer: "Field Officer",
-            initials: "FO",
-            role: "Officer",
+            officer: "Officer A. K. Sharma",
+            initials: "AKS",
+            role: "Legal Metrology Officer",
             premise: bVal || gVal || "Product Scan",
             status: mappedStatus,
             time: new Date(r.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
@@ -181,9 +190,69 @@ export default function SupervisorDashboard() {
             productData: r.product_data
           };
         }));
+      } else {
+        setInspections(INSPECTIONS);
       }
-    }).catch(err => console.log("Falling back to mock inspections", err));
+    }).catch(err => {
+      console.log("Falling back to mock inspections", err);
+      setInspections(INSPECTIONS);
+    }).finally(() => {
+      setLoading(false);
+    });
   }, []);
+
+  useEffect(() => {
+    if (inspections && inspections.length > 0) {
+      const generated = inspections.slice(0, 8).map((item: any) => {
+        const isFlagged = item.status === "Flagged" || item.status === "Failed";
+        const isApproved = item.status === "Approved";
+        return {
+          id: item.fullId || item.id,
+          title: isFlagged ? `Violation Flagged: #${item.id}` : isApproved ? `Audit Verified: #${item.id}` : `New Metrology Audit: #${item.id}`,
+          desc: isFlagged
+            ? `Officer A. K. Sharma flagged ${item.premise}: ${item.violations?.[0] || 'Non-compliance detected under Rule 6'}.`
+            : isApproved
+            ? `Officer A. K. Sharma signed off inspection at ${item.premise}.`
+            : `Metrology audit submitted at ${item.premise} — Pending supervisor review.`,
+          time: item.time || "Today",
+          read: isApproved,
+          type: isFlagged ? "critical" : isApproved ? "success" : "pending",
+          caseItem: item
+        };
+      });
+      setSupervisorNotifs(generated);
+      setUnreadSupervisorCount(generated.filter(n => !n.read).length);
+    } else {
+      const defaultNotifs = [
+        {
+          id: "s-1",
+          title: "Violation Flagged: #INS-003",
+          desc: "Officer A. K. Sharma flagged Croma Electronics: Missing Country of Origin.",
+          time: "1h ago",
+          read: false,
+          type: "critical"
+        },
+        {
+          id: "s-2",
+          title: "Field Scan Submitted: #INS-001",
+          desc: "Officer A. K. Sharma completed statutory audit at Reliance Smart Point.",
+          time: "2h ago",
+          read: false,
+          type: "pending"
+        },
+        {
+          id: "s-3",
+          title: "Daily Metrology Summary",
+          desc: "14 officers active in field. 92% overall compliance rate recorded today.",
+          time: "3h ago",
+          read: true,
+          type: "success"
+        }
+      ];
+      setSupervisorNotifs(defaultNotifs);
+      setUnreadSupervisorCount(2);
+    }
+  }, [inspections]);
 
   // Handlers for real Supervisor Decision actions
   const handleSupervisorSignOff = async (caseItem: any) => {
@@ -304,8 +373,56 @@ export default function SupervisorDashboard() {
 
   // --- TAB RENDERERS ---
 
-  const renderDashboard = () => (
-    <motion.div variants={containerVariants} initial="hidden" animate="show" style={{ display: "flex", flexDirection: "column", gap: "24px" }} key="dashboard">
+  const renderDashboard = () => {
+    if (loading && inspections.length === 0) {
+      return (
+        <div className="flex flex-col gap-6 animate-pulse" key="dashboard-loading">
+          {/* Recent Inspections Skeleton */}
+          <div style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "32px" }}>
+            <div className="flex justify-between items-center mb-8">
+              <div className="h-7 w-48 bg-[var(--line)] rounded-lg" />
+              <div className="flex gap-3">
+                <div className="h-8 w-24 bg-[var(--bg)] border border-[var(--line)] rounded-full" />
+                <div className="h-8 w-24 bg-[var(--bg)] border border-[var(--line)] rounded-full" />
+              </div>
+            </div>
+            <div className="flex flex-col gap-4">
+              {[1, 2, 3, 4, 5].map(i => (
+                <div key={i} className="flex items-center justify-between p-4 bg-[var(--bg)] rounded-2xl border border-[var(--line)]">
+                  <div className="flex items-center gap-4 w-[30%]">
+                    <div className="w-10 h-10 rounded-full bg-[var(--line)]" />
+                    <div className="space-y-2">
+                      <div className="h-4 w-28 bg-[var(--line)] rounded" />
+                      <div className="h-3 w-20 bg-[var(--line)] rounded" />
+                    </div>
+                  </div>
+                  <div className="h-4 w-36 bg-[var(--line)] rounded w-[25%]" />
+                  <div className="h-3 w-28 bg-[var(--line)] rounded w-[15%]" />
+                  <div className="h-6 w-20 bg-[var(--line)] rounded-full w-[15%]" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Bottom Row Skeleton */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-[var(--card)] rounded-3xl border border-[var(--line)] p-8 space-y-4">
+              <div className="h-6 w-44 bg-[var(--line)] rounded-lg mb-6" />
+              {[1, 2, 3].map(i => (
+                <div key={i} className="h-16 bg-[var(--bg)] rounded-2xl border border-[var(--line)]" />
+              ))}
+            </div>
+            <div className="lg:col-span-5 bg-[var(--card)] rounded-3xl border border-[var(--line)] p-8 space-y-4">
+              <div className="h-6 w-44 bg-[var(--line)] rounded-lg mb-6" />
+              <div className="h-44 bg-[var(--bg)] rounded-2xl border border-[var(--line)]" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <motion.div variants={containerVariants} initial="hidden" animate="show" style={{ display: "flex", flexDirection: "column", gap: "24px" }} key="dashboard">
       {/* Large Top Widget: Recent Inspections */}
       <motion.section variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "32px", boxShadow: "var(--shadow-sm)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "32px" }}>
@@ -473,7 +590,8 @@ export default function SupervisorDashboard() {
         </motion.section>
       </div>
     </motion.div>
-  );
+    );
+  };
 
   const renderOfficers = () => (
     <motion.div variants={containerVariants} initial="hidden" animate="show" style={{ display: "flex", flexDirection: "column", gap: "24px" }} key="officers">
@@ -687,8 +805,33 @@ export default function SupervisorDashboard() {
     </motion.div>
   );
 
-  const renderCases = () => (
-    <motion.div variants={containerVariants} initial="hidden" animate="show" style={{ display: "flex", flexDirection: "column", gap: "24px" }} key="cases">
+  const renderCases = () => {
+    if (loading && inspections.length === 0) {
+      return (
+        <div className="flex flex-col gap-6 animate-pulse" key="cases-loading">
+          <div style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "32px" }}>
+            <div className="flex justify-between items-center mb-8">
+              <div className="space-y-2">
+                <div className="h-7 w-56 bg-[var(--line)] rounded-lg" />
+                <div className="h-4 w-72 bg-[var(--line)] rounded" />
+              </div>
+              <div className="flex gap-3">
+                <div className="h-9 w-28 bg-[var(--bg)] border border-[var(--line)] rounded-full" />
+                <div className="h-9 w-36 bg-[var(--bg)] border border-[var(--line)] rounded-full" />
+              </div>
+            </div>
+            <div className="flex flex-col gap-3">
+              {[1, 2, 3, 4, 5, 6].map(i => (
+                <div key={i} className="h-16 bg-[var(--bg)] rounded-2xl border border-[var(--line)]" />
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <motion.div variants={containerVariants} initial="hidden" animate="show" style={{ display: "flex", flexDirection: "column", gap: "24px" }} key="cases">
       <motion.div variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "32px", boxShadow: "var(--shadow-sm)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "32px" }}>
           <div>
@@ -768,9 +911,10 @@ export default function SupervisorDashboard() {
         </div>
       </motion.div>
     </motion.div>
-  );
+    );
+  };
 
-  if (!mounted) return null;
+  if (!mounted || !isAuthenticated) return null;
 
   return (
     <div 
@@ -809,9 +953,29 @@ export default function SupervisorDashboard() {
         }}
       >
         {/* Logo */}
-        <Link href="/" style={{ textDecoration: 'none' }}>
-          <div style={{ width: 40, height: 40, borderRadius: "12px", background: "var(--orange)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold", fontSize: 20, cursor: "pointer" }} className="hover:scale-105 transition-transform shadow-[0_4px_15px_rgba(255,87,34,0.3)]">
-            P
+        <Link href="/" style={{ textDecoration: 'none' }} className="flex items-center justify-center">
+          <div 
+            style={{ 
+              width: 44, 
+              height: 44, 
+              borderRadius: "14px", 
+              overflow: "hidden", 
+              display: "flex", 
+              alignItems: "center", 
+              justifyContent: "center", 
+              cursor: "pointer",
+              background: "var(--card)",
+              border: "1px solid var(--line)",
+              boxShadow: "0 4px 14px rgba(255,87,34,0.18)"
+            }} 
+            className="hover:scale-105 transition-transform"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img 
+              src="/pw-logo.png" 
+              alt="PackWise Logo" 
+              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} 
+            />
           </div>
         </Link>
         
@@ -1035,37 +1199,96 @@ export default function SupervisorDashboard() {
 
               {/* Notifications */}
               <div style={{ position: "relative" }}>
-                <div onClick={() => setIsNotificationsOpen(!isNotificationsOpen)} style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--muted)", cursor: "pointer", position: "relative", transition: "0.2s" }} className="hover:text-[var(--ink)]">
+                <div 
+                  onClick={() => setIsNotificationsOpen(!isNotificationsOpen)} 
+                  style={{ width: 36, height: 36, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: isNotificationsOpen ? "var(--ink)" : "var(--muted)", background: isNotificationsOpen ? "var(--bg)" : "transparent", cursor: "pointer", position: "relative", transition: "0.2s" }} 
+                  className="hover:text-[var(--ink)] hover:bg-[var(--bg)]"
+                >
                   <Bell size={18} />
-                  <div style={{ position: "absolute", top: 4, right: 6, width: 6, height: 6, borderRadius: "50%", background: "var(--orange)", border: "1.5px solid var(--card)" }} />
+                  {unreadSupervisorCount > 0 && (
+                    <div style={{ position: "absolute", top: 4, right: 4, minWidth: 15, height: 15, padding: "0 3px", borderRadius: 10, background: "var(--orange)", border: "2px solid var(--card)", fontSize: 8, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900 }}>
+                      {unreadSupervisorCount}
+                    </div>
+                  )}
                 </div>
                 <AnimatePresence>
                   {isNotificationsOpen && (
-                    <motion.div initial={{ opacity: 0, y: 10, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.95 }} style={{ position: "absolute", top: 48, right: 0, width: 340, background: "var(--card)", borderRadius: 20, border: "1px solid var(--line)", boxShadow: "0 10px 50px rgba(0,0,0,0.15)", zIndex: 100, overflow: "hidden", transformOrigin: "top right" }}>
-                      <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg)" }}>
-                        <span style={{ fontSize: 13, fontWeight: 800, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Notifications</span>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--orange)", cursor: "pointer" }}>Mark all read</span>
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", maxHeight: 380, overflowY: "auto" }}>
-                        {[
-                          { title: "Evidence Uploaded", desc: "Pranav Kumar uploaded 3 photos for INS-001.", time: "10m ago", read: false },
-                          { title: "Case Flagged", desc: "Priya Desai flagged INS-003 at Croma Electronics.", time: "1h ago", read: false },
-                          { title: "Daily Summary", desc: "18 officers active. 85% compliance rate today.", time: "3h ago", read: true },
-                        ].map((n, i) => (
-                          <div key={i} style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)", background: n.read ? "transparent" : "rgba(255,87,34,0.03)", display: "flex", gap: 16, cursor: "pointer" }} className="hover:bg-[var(--bg)]">
-                            <div style={{ width: 8, height: 8, borderRadius: "50%", background: n.read ? "transparent" : "var(--orange)", marginTop: 6, flexShrink: 0 }} />
-                            <div>
-                              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>{n.title}</div>
-                              <div style={{ fontSize: 13, color: "var(--muted)", lineHeight: 1.4, marginBottom: 8 }}>{n.desc}</div>
-                              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{n.time}</div>
-                            </div>
+                    <>
+                      {/* Backdrop */}
+                      <div 
+                        onClick={() => setIsNotificationsOpen(false)} 
+                        style={{ position: "fixed", inset: 0, zIndex: 90 }} 
+                      />
+                      <motion.div 
+                        initial={{ opacity: 0, y: 10, scale: 0.95 }} 
+                        animate={{ opacity: 1, y: 0, scale: 1 }} 
+                        exit={{ opacity: 0, y: 10, scale: 0.95 }} 
+                        style={{ position: "absolute", top: 48, right: 0, width: 360, background: "var(--card)", borderRadius: 20, border: "1px solid var(--line)", boxShadow: "0 14px 60px rgba(0,0,0,0.18)", zIndex: 100, overflow: "hidden", transformOrigin: "top right" }}
+                      >
+                        <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg)" }}>
+                          <div>
+                            <span style={{ fontSize: 13, fontWeight: 800, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Supervisor Feed</span>
+                            <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>{unreadSupervisorCount > 0 ? `${unreadSupervisorCount} unread case alert${unreadSupervisorCount > 1 ? 's' : ''}` : "All cases reviewed"}</div>
                           </div>
-                        ))}
-                      </div>
-                      <div style={{ padding: 16, textAlign: "center", background: "var(--bg)", borderTop: "1px solid var(--line)", fontSize: 13, fontWeight: 800, color: "var(--ink)", cursor: "pointer" }} className="hover:text-[var(--orange)]">
-                        View all notifications
-                      </div>
-                    </motion.div>
+                          {unreadSupervisorCount > 0 && (
+                            <span 
+                              onClick={() => {
+                                setSupervisorNotifs(prev => prev.map(n => ({ ...n, read: true })));
+                                setUnreadSupervisorCount(0);
+                              }}
+                              style={{ fontSize: 11, fontWeight: 700, color: "var(--orange)", cursor: "pointer", background: "rgba(255,87,34,0.08)", padding: "3px 8px", borderRadius: 12 }}
+                            >
+                              Mark all read
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", maxHeight: 380, overflowY: "auto" }}>
+                          {supervisorNotifs.map((n, i) => (
+                            <div 
+                              key={n.id || i} 
+                              onClick={() => {
+                                setIsNotificationsOpen(false);
+                                if (n.caseItem) {
+                                  if (n.type === "critical") {
+                                    setReviewCaseData(n.caseItem);
+                                  } else {
+                                    setViewCaseData(n.caseItem);
+                                  }
+                                  setActiveTab("Cases");
+                                } else {
+                                  setActiveTab("Cases");
+                                }
+                                setSupervisorNotifs(prev => prev.map(item => item.id === n.id ? { ...item, read: true } : item));
+                              }}
+                              style={{ padding: "14px 20px", borderBottom: i < supervisorNotifs.length - 1 ? "1px solid var(--line)" : "none", background: n.read ? "transparent" : "rgba(255,87,34,0.03)", display: "flex", gap: 14, cursor: "pointer", transition: "background 0.15s" }} 
+                              className="hover:bg-[var(--bg)]"
+                            >
+                              <div style={{ 
+                                width: 8, height: 8, borderRadius: "50%", 
+                                background: n.type === "critical" ? "#ef4444" : n.type === "success" ? "#10b981" : "var(--orange)", 
+                                marginTop: 6, flexShrink: 0,
+                                boxShadow: !n.read ? `0 0 6px ${n.type === "critical" ? "#ef4444" : "var(--orange)"}` : "none"
+                              }} />
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 13, fontWeight: !n.read ? 800 : 600, color: "var(--ink)", marginBottom: 3 }}>{n.title}</div>
+                                <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.4, marginBottom: 4 }}>{n.desc}</div>
+                                <div style={{ fontSize: 10, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{n.time}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div 
+                          onClick={() => {
+                            setIsNotificationsOpen(false);
+                            setActiveTab("Cases");
+                          }}
+                          style={{ padding: 14, textAlign: "center", background: "var(--bg)", borderTop: "1px solid var(--line)", fontSize: 12, fontWeight: 800, color: "var(--orange)", cursor: "pointer" }} 
+                          className="hover:underline"
+                        >
+                          View all cases & audit trail →
+                        </div>
+                      </motion.div>
+                    </>
                   )}
                 </AnimatePresence>
               </div>

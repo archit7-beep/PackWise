@@ -8,11 +8,11 @@ def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 USERS = [
-    {"email": "admin@packwise.local",     "full_name": "Admin User",    "password": "Admin@2024",      "role": UserRole.ADMIN.value},
-    {"email": "supervisor@packwise.local","full_name": "Ravi Sharma",   "password": "Supervisor@2024", "role": UserRole.SUPERVISOR.value},
-    {"email": "officer1@packwise.local",  "full_name": "Anjali Singh",  "password": "Officer@2024",    "role": UserRole.INSPECTOR.value},
-    {"email": "officer2@packwise.local",  "full_name": "Priya Mehta",   "password": "Officer@2024",    "role": UserRole.INSPECTOR.value},
-    {"email": "officer3@packwise.local",  "full_name": "Deepak Kumar",  "password": "Officer@2024",    "role": UserRole.INSPECTOR.value},
+    {"email": "admin@packwise.local",     "full_name": "Admin User",            "password": "Admin@2024",      "role": UserRole.ADMIN.value},
+    {"email": "supervisor@packwise.local","full_name": "Ravi Sharma",           "password": "Supervisor@2024", "role": UserRole.SUPERVISOR.value},
+    {"email": "officer1@packwise.local",  "full_name": "Officer A. K. Sharma",  "password": "Officer@2024",    "role": UserRole.INSPECTOR.value},
+    {"email": "officer2@packwise.local",  "full_name": "Officer A. K. Sharma",  "password": "Officer@2024",    "role": UserRole.INSPECTOR.value},
+    {"email": "officer3@packwise.local",  "full_name": "Officer A. K. Sharma",  "password": "Officer@2024",    "role": UserRole.INSPECTOR.value},
 ]
 
 async def seed():

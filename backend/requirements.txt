@@ -22,14 +22,14 @@ qrcode[pil]>=7.4.2
 groq>=0.9.0
 beautifulsoup4>=4.12.3
 
-# Computer Vision & Deep Learning (CPU / Dynamic GPU)
-torch>=2.2.0
-torchvision>=0.17.0
-paddlepaddle>=3.0.0b1
-paddleocr>=3.7.0
+
+
+# Computer Vision & Deep Learning
+py-cpuinfo>=9.0.0
+paddlepaddle>=2.6.0,<3.0.0
+paddleocr>=2.7.0,<3.0.0
 ultralytics>=8.2.0
 opencv-python-headless>=4.9.0.80,<5.0.0
-opencv-python>=4.9.0.80,<5.0.0
 Pillow>=10.3.0
 numpy>=1.26.0,<2.0.0
 

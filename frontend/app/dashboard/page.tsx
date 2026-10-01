@@ -10,7 +10,7 @@ import DisposalSection from "@/components/DisposalSection";
 import Footer from "@/components/Footer";
 import { EASE } from "@/lib/motion";
 import { InspectionResponse } from "@/types/api";
-import { api } from "@/lib/api";
+import { api, getMediaUrl } from "@/lib/api";
 import { AnimatePresence } from "framer-motion";
 
 const ExpandableField = ({ label, value }: { label: string, value: string }) => {
@@ -742,7 +742,7 @@ function DetailView({ id }: { id: string }) {
             <div style={{ width: 80, height: 80, borderRadius: 20, background: "linear-gradient(135deg, #fef9f0, #fdecd0)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 40, border: "1px solid var(--line)", flexShrink: 0, overflow: "hidden" }}>
               {inspection.images.length > 0 ? (() => {
                 const imgPath = inspection.images[0].storage_path;
-                const imgSrc = imgPath.startsWith("http") ? imgPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/${imgPath.startsWith("/") ? imgPath.slice(1) : imgPath}`;
+                const imgSrc = getMediaUrl(imgPath);
                 return <img src={imgSrc} alt="Product" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => (e.currentTarget.style.display = "none")} />
               })() : (
                 <span>📦</span>

@@ -5,9 +5,9 @@ import Link from "next/link";
 import { 
   Archive, FileImage, ShieldCheck, MapPin, 
   Clock, Lock, Fingerprint, Activity, 
-  Search, Scan, Link as LinkIcon, Database, Check, Copy
+  Search, Scan, Link as LinkIcon, Database, Check, Copy, RefreshCw
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, getMediaUrl } from "@/lib/api";
 
 interface TimelineEvent {
   time: string;
@@ -34,7 +34,7 @@ interface EvidenceItem {
   timeline: TimelineEvent[];
 }
 
-// Fallback baseline cases matching exact design specs
+// Fallback baseline cases with authentic packaging assets
 const BASELINE_EVIDENCE: EvidenceItem[] = [
   {
     id: "EV-9942-A",
@@ -47,7 +47,7 @@ const BASELINE_EVIDENCE: EvidenceItem[] = [
     device: "PackWise FieldScanner Pro v2.1",
     hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41c4649b934ca495991b7852b855",
     tags: ["FRONT PANEL", "BRITANNIA", "DATE MISSING"],
-    imageUrl: null,
+    imageUrl: "https://images.unsplash.com/photo-1559598467-f8b76c8155d0?q=80&w=600&auto=format&fit=crop",
     timeline: [
       { time: "14:32:01", event: "Asset Captured", actor: "OFFICER R. SHARMA", iconName: "scan", color: "text-blue-500", bg: "bg-blue-500/10 border-blue-500/30" },
       { time: "14:32:05", event: "Geotag & Time-stamp Signed", actor: "SYSTEM CRYPTO CORE", iconName: "map", color: "text-indigo-500", bg: "bg-indigo-500/10 border-indigo-500/30" },
@@ -67,7 +67,7 @@ const BASELINE_EVIDENCE: EvidenceItem[] = [
     device: "PackWise FieldScanner Pro v2.1",
     hash: "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
     tags: ["BACK PANEL", "NET QTY VIOLATION"],
-    imageUrl: null,
+    imageUrl: "https://images.unsplash.com/photo-1546868871-7041f2a55e12?q=80&w=600&auto=format&fit=crop",
     timeline: [
       { time: "14:34:22", event: "Asset Captured", actor: "OFFICER R. SHARMA", iconName: "scan", color: "text-blue-500", bg: "bg-blue-500/10 border-blue-500/30" },
       { time: "14:34:26", event: "Geotag & Time-stamp Signed", actor: "SYSTEM CRYPTO CORE", iconName: "map", color: "text-indigo-500", bg: "bg-indigo-500/10 border-indigo-500/30" },
@@ -105,10 +105,12 @@ function formatTimelineTime(d: Date, addSeconds: number): string {
 
 export default function EvidenceVault() {
   const [mounted, setMounted] = useState(false);
-  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(BASELINE_EVIDENCE);
+  const [loading, setLoading] = useState(true);
+  const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>("EV-9942-A");
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedHash, setCopiedHash] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const fetchEvidence = async () => {
     try {
@@ -128,22 +130,20 @@ export default function EvidenceVault() {
             tags.push(bVal.trim().toUpperCase().slice(0, 14));
           }
 
-          const comp = ins.compliance_result;
+          const comp = ins.compliance_result as any;
           if (comp?.violations && comp.violations.length > 0) {
             const firstRule = comp.violations[0].rule_name || comp.violations[0].title || "VIOLATION";
             tags.push(firstRule.toUpperCase().slice(0, 16));
-          } else if (comp?.status === "FAIL") {
+          } else if (comp?.status === "FAIL" || comp?.verdict === "non_compliant" || comp?.verdict === "FAIL") {
             tags.push("NON-COMPLIANT");
-          } else if (comp?.status === "PASS") {
+          } else if (comp?.status === "PASS" || comp?.verdict === "compliant" || comp?.verdict === "PASS") {
             tags.push("COMPLIANT");
           } else {
             tags.push("FIELD AUDIT");
           }
 
-          let imgPath = ins.images?.[0]?.storage_path;
-          if (imgPath && !imgPath.startsWith('http')) {
-            imgPath = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000') + (imgPath.startsWith('/') ? '' : '/') + imgPath;
-          }
+          const rawImg = ins.images?.[0]?.storage_path;
+          const imgPath = rawImg ? getMediaUrl(rawImg) : null;
 
           const baseTime = createdAt;
           const timeline: TimelineEvent[] = [
@@ -174,9 +174,22 @@ export default function EvidenceVault() {
         // Combine live items + baseline
         const combined = [...dynamicItems, ...BASELINE_EVIDENCE];
         setEvidenceList(combined);
+
+        // Select the first dynamic item on initial load
+        setSelectedId((prev) => {
+          if (prev === "EV-9942-A" && dynamicItems.length > 0) {
+            return dynamicItems[0].id;
+          }
+          return prev;
+        });
+      } else {
+        setEvidenceList(BASELINE_EVIDENCE);
       }
     } catch (err) {
       console.log("Using baseline evidence vault items", err);
+      setEvidenceList(BASELINE_EVIDENCE);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -227,24 +240,102 @@ export default function EvidenceVault() {
             <span className="w-10 h-10 rounded-xl bg-[rgba(255,87,34,0.1)] border border-[rgba(255,87,34,0.2)] flex items-center justify-center text-[var(--orange)]">
               <Archive size={22} />
             </span>
-            Evidence Vault
+            Evidence Vault & Seizure Bags
           </h1>
           <p className="text-[var(--muted)] text-[14px] mt-1 font-medium">
             Cryptographically verified Digital Seizure Bags (DSB) and Chain of Custody.
           </p>
         </div>
 
-        {/* Top Right Immutable Ledger Badge */}
-        <div className="flex items-center gap-3 bg-[var(--card)] px-5 py-2.5 rounded-full border border-[var(--line)] shadow-sm">
-          <Database size={15} className="text-[var(--muted)]" />
-          <span className="text-xs font-bold text-[var(--ink)] uppercase tracking-wider">
-            IMMUTABLE LEDGER ACTIVE
-          </span>
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)] animate-pulse" />
+        {/* Top Right Immutable Ledger Badge & Refresh */}
+        <div className="flex items-center gap-3">
+          <button 
+            onClick={() => { setLoading(true); fetchEvidence(); }}
+            className="p-2.5 rounded-full border border-[var(--line)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--ink)] hover:scale-105 transition-all shadow-sm"
+            title="Refresh Vault"
+          >
+            <RefreshCw size={15} className={loading ? "animate-spin text-[var(--orange)]" : ""} />
+          </button>
+          <div className="flex items-center gap-3 bg-[var(--card)] px-5 py-2.5 rounded-full border border-[var(--line)] shadow-sm">
+            <Database size={15} className="text-[var(--muted)]" />
+            <span className="text-xs font-bold text-[var(--ink)] uppercase tracking-wider">
+              IMMUTABLE LEDGER ACTIVE
+            </span>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)] animate-pulse" />
+          </div>
         </div>
       </div>
 
-      {/* ── Main 2-Column Content ────────────────────────────────────────────── */}
+      {/* ── Loading Skeleton Screen ────────────────────────────────────────── */}
+      {loading && evidenceList.length === 0 ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-pulse">
+          {/* Left Column Skeleton */}
+          <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-3xl p-4 space-y-4 shadow-sm">
+            <div className="h-10 bg-[var(--bg)] border border-[var(--line)] rounded-full w-full" />
+            <div className="space-y-3">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="p-4 bg-[var(--bg)] border border-[var(--line)] rounded-2xl space-y-3">
+                  <div className="flex justify-between items-center">
+                    <div className="h-4 w-24 bg-[var(--line)] rounded-md" />
+                    <div className="h-4 w-16 bg-emerald-500/10 rounded-full" />
+                  </div>
+                  <div className="h-3 w-32 bg-[var(--line)] rounded-md" />
+                  <div className="flex gap-2">
+                    <div className="h-4 w-16 bg-red-500/10 rounded-md" />
+                    <div className="h-4 w-20 bg-red-500/10 rounded-md" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right Column Skeleton */}
+          <div className="lg:col-span-8 flex flex-col gap-6">
+            {/* Top Cryptographic Box Skeleton */}
+            <div className="bg-[#121417] rounded-3xl p-6 md:p-8 border border-white/10 shadow-xl space-y-6">
+              <div className="flex justify-between items-center pb-4 border-b border-white/10">
+                <div className="h-5 w-44 bg-white/10 rounded-md" />
+                <div className="h-6 w-28 bg-emerald-500/20 rounded-full" />
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                <div className="md:col-span-5 h-56 bg-white/5 border border-white/10 rounded-2xl flex flex-col items-center justify-center gap-3">
+                  <RefreshCw size={28} className="text-[var(--orange)] animate-spin" />
+                  <span className="text-[11px] font-mono text-white/50 uppercase tracking-widest">
+                    Fetching Asset...
+                  </span>
+                </div>
+                <div className="md:col-span-7 space-y-4">
+                  <div className="space-y-2">
+                    <div className="h-3 w-32 bg-white/10 rounded-md" />
+                    <div className="h-12 bg-black/60 border border-white/10 rounded-xl" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="h-16 bg-white/5 border border-white/10 rounded-xl" />
+                    <div className="h-16 bg-white/5 border border-white/10 rounded-xl" />
+                  </div>
+                  <div className="h-10 w-44 bg-purple-900/30 border border-purple-500/30 rounded-full" />
+                </div>
+              </div>
+            </div>
+
+            {/* Timeline Skeleton */}
+            <div className="bg-[var(--card)] rounded-3xl border border-[var(--line)] p-6 space-y-6">
+              <div className="h-4 w-48 bg-[var(--line)] rounded-md" />
+              <div className="flex justify-between px-6 pt-2">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="flex flex-col items-center gap-3">
+                    <div className="h-3 w-12 bg-[var(--line)] rounded-md" />
+                    <div className="w-12 h-12 rounded-full bg-[var(--bg)] border-2 border-[var(--line)]" />
+                    <div className="h-3 w-16 bg-[var(--line)] rounded-md" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+
+      /* ── Main 2-Column Content ────────────────────────────────────────────── */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
         {/* ── Left Column: Evidence List (4 Cols) ────────────────────────────── */}
@@ -342,24 +433,29 @@ export default function EvidenceVault() {
               
               {/* Left: Asset Preview */}
               <div className="md:col-span-5 flex flex-col items-center">
-                <div className="w-full h-52 bg-white/5 border border-white/15 rounded-2xl flex flex-col items-center justify-center relative overflow-hidden group shadow-inner">
-                  {activeEvidence?.imageUrl ? (
+                <div className="w-full h-56 bg-white/5 border border-white/15 rounded-2xl flex flex-col items-center justify-center relative overflow-hidden group shadow-inner">
+                  {activeEvidence?.imageUrl && !failedImages[activeEvidence.id] ? (
                     <img 
                       src={activeEvidence.imageUrl} 
                       alt="Encrypted Asset" 
-                      className="w-full h-full object-contain p-2 rounded-2xl" 
+                      onError={() => {
+                        setFailedImages(prev => ({ ...prev, [activeEvidence.id]: true }));
+                      }}
+                      className="w-full h-full object-contain p-2 rounded-2xl transition-transform duration-300 group-hover:scale-105" 
                     />
                   ) : (
-                    <div className="flex flex-col items-center justify-center gap-3 text-white/40">
-                      <FileImage size={44} className="group-hover:scale-105 transition-transform text-white/50" />
-                      <span className="text-[11px] font-mono font-bold tracking-widest uppercase text-white/60">
-                        ENCRYPTED_ASSET.RAW
+                    <div className="flex flex-col items-center justify-center gap-3 text-white/50 p-4 text-center">
+                      <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white/70">
+                        <FileImage size={28} />
+                      </div>
+                      <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-white/70">
+                        {activeEvidence?.caseId || "EVIDENCE ASSET"}
+                      </span>
+                      <span className="text-[10px] font-mono text-white/40">
+                        Digital Seizure Bag Encrypted
                       </span>
                     </div>
                   )}
-
-                  {/* Scan Line Overlay */}
-                  <div className="absolute left-0 w-full h-[1px] bg-[var(--orange)] opacity-40 shadow-[0_0_12px_var(--orange)] animate-pulse" style={{ top: '50%' }} />
                 </div>
 
                 {/* Metadata under Preview */}
@@ -382,7 +478,7 @@ export default function EvidenceVault() {
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
                     <span className="text-[10px] font-extrabold text-[var(--orange)] uppercase tracking-wider">
-                      SHA-256 CHECKSUM
+                      SHA-256 CHECKSUM (SECTION 65B EVIDENCE)
                     </span>
                     <button 
                       onClick={handleCopyHash}
@@ -433,7 +529,7 @@ export default function EvidenceVault() {
                     className="inline-flex items-center gap-2.5 text-xs font-extrabold text-white bg-[#581c87] hover:bg-[#6b21a8] border border-purple-500/40 px-5 py-2.5 rounded-full shadow-[0_4px_20px_rgba(147,51,234,0.3)] hover:scale-105 transition-all text-decoration-none"
                   >
                     <LinkIcon size={14} className="text-purple-300" />
-                    <span>{activeEvidence?.caseId}</span>
+                    <span>View Inspection Case File ({activeEvidence?.caseId})</span>
                   </Link>
                 </div>
 
@@ -457,10 +553,13 @@ export default function EvidenceVault() {
 
             {/* Stepper Grid / Horizontal Scroll */}
             <div className="overflow-x-auto pb-2">
-              <div className="min-w-[640px] flex items-start justify-between relative px-2">
+              <div className="min-w-[640px] flex items-start justify-between relative px-6">
                 
-                {/* Horizontal Track Line behind icons */}
-                <div className="absolute top-[48px] left-[30px] right-[30px] h-[2px] bg-[var(--line)] z-0" />
+                {/* Horizontal Track Line cleanly connecting between icon centers */}
+                <div 
+                  className="absolute left-[58px] right-[58px] top-[50px] h-[2px] bg-[var(--line)] z-0" 
+                  aria-hidden="true"
+                />
 
                 {activeEvidence?.timeline.map((step, idx) => {
                   let IconComponent = Scan;
@@ -479,13 +578,15 @@ export default function EvidenceVault() {
                         {step.time}
                       </span>
 
-                      {/* Icon Circle */}
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 bg-[var(--card)] shadow-sm ${step.bg} ${step.color} group-hover:scale-110 transition-transform cursor-pointer`}>
-                        <IconComponent size={18} />
+                      {/* Icon Circle with solid backing to cleanly layer over line */}
+                      <div className="p-1 rounded-full bg-[var(--card)] z-10">
+                        <div className={`w-11 h-11 rounded-full flex items-center justify-center border-2 bg-[var(--card)] shadow-sm ${step.bg} ${step.color} group-hover:scale-110 transition-transform cursor-pointer`}>
+                          <IconComponent size={17} />
+                        </div>
                       </div>
 
                       {/* Title & Actor */}
-                      <div className="mt-3.5">
+                      <div className="mt-2.5">
                         <p className="text-[12px] font-bold text-[var(--ink)] leading-tight mb-1">
                           {step.event}
                         </p>
@@ -504,6 +605,7 @@ export default function EvidenceVault() {
         </div>
 
       </div>
+      )}
     </div>
   );
 }

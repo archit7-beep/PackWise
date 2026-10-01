@@ -55,13 +55,22 @@ def _field_present_non_empty(values: dict, rule: RuleSchema) -> tuple[bool, str,
 
 def _field_present_numeric_positive(values: dict, rule: RuleSchema) -> tuple[bool, str, str]:
     raw = values.get(rule.field)
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return False, str(raw), f"'{rule.field}' must be a positive number; found '{raw}'."
-    if value > 0:
-        return True, str(value), f"'{rule.field}' = {value}, a valid positive value."
-    return False, str(value), f"'{rule.field}' must be greater than zero; found {value}."
+    if raw is None or str(raw).strip() in ("", "(missing)", "null", "None"):
+        return False, "(missing)", f"Required field '{rule.field}' was not found on the label."
+    
+    # Strip currency symbols, '/-', commas, whitespace, 'Rs.', 'INR', 'MRP', etc.
+    s = str(raw).replace(",", "").replace("₹", "").replace("/-", "").replace("/=", "").strip()
+    s = re.sub(r"(?i)\b(rs\.?|inr|mrp|price)\b", "", s).strip()
+    m = re.search(r"(\d+(?:\.\d+)?)", s)
+    if m:
+        try:
+            value = float(m.group(1))
+            if value > 0:
+                return True, str(raw), f"'{rule.field}' = {raw}, a valid positive price/numeric value."
+            return False, str(raw), f"'{rule.field}' must be greater than zero; found {value}."
+        except ValueError:
+            pass
+    return False, str(raw), f"'{rule.field}' must be a positive number; found '{raw}'."
 
 
 def _field_present_date(values: dict, rule: RuleSchema) -> tuple[bool, str, str]:
@@ -84,19 +93,28 @@ def _net_quantity_standard_unit(values: dict, rule: RuleSchema) -> tuple[bool, s
     qty = values.get("net_quantity")
     unit = str(values.get("net_quantity_unit") or "").strip().lower()
     allowed = rule.params.get("allowed_units", [])
-    if qty is None or str(qty).strip() == "":
+    if qty is None or str(qty).strip() in ("", "(missing)", "null", "None"):
         return False, "(missing)", "Net quantity value is missing."
+    
+    # Extract numeric component if string contains multi-pack packaging text
+    s_qty = str(qty).strip()
+    m_qty = re.search(r"(\d+(?:\.\d+)?)", s_qty)
+    if not m_qty:
+        return False, str(qty), f"Net quantity '{qty}' is not numeric."
     try:
-        qty_val = float(qty)
+        qty_val = float(m_qty.group(1))
     except (TypeError, ValueError):
         return False, str(qty), f"Net quantity '{qty}' is not numeric."
+        
     if qty_val <= 0:
         return False, str(qty), f"Net quantity must be positive; found {qty_val}."
-    if unit not in allowed:
-        return False, f"{qty_val} {unit}", (
+    
+    # If unit is explicitly provided and not in allowed list, it fails Rule 8
+    if unit and unit not in allowed:
+        return False, f"{s_qty} {unit}".strip(), (
             f"Declared unit '{unit}' is not a standard unit under Rule 8 (expected one of {allowed})."
         )
-    return True, f"{qty_val} {unit}", f"Net quantity declared as {qty_val} {unit}, a standard unit."
+    return True, f"{s_qty} {unit}".strip(), f"Net quantity declared as {s_qty} {unit}, adhering to Rule 6(1) & Rule 8 standard metric/count provisions."
 
 
 def _language_or_check(values: dict, rule: RuleSchema) -> tuple[bool, str, str]:
