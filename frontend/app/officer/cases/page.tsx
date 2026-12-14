@@ -197,7 +197,7 @@ export default function CasesList() {
   const paginatedData = filteredData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
-    <div className="flex flex-col h-full gap-6">
+    <div className="flex flex-col h-full gap-6 pb-28 sm:pb-12">
       
       {/* 1. Header & Actions */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
@@ -260,11 +260,11 @@ export default function CasesList() {
         </div>
       </div>
 
-      {/* 3. Data Table */}
+      {/* 3. Data Table & Mobile Cards */}
       <div className="bg-[var(--bg)] border border-[var(--line)] rounded-3xl overflow-hidden shadow-sm flex flex-col flex-1 min-h-[500px]">
         
-        {/* Table Header */}
-        <div className="grid grid-cols-12 gap-4 p-4 border-b border-[var(--line)] bg-[var(--bg-2)] text-xs font-extrabold text-[var(--muted)] uppercase tracking-wider">
+        {/* Desktop Table Header */}
+        <div className="hidden md:grid grid-cols-12 gap-4 p-4 border-b border-[var(--line)] bg-[var(--bg-2)] text-xs font-extrabold text-[var(--muted)] uppercase tracking-wider">
           <div className="col-span-2 pl-2">Case ID</div>
           <div className="col-span-3">Product</div>
           <div className="col-span-3">Premises</div>
@@ -277,7 +277,7 @@ export default function CasesList() {
           
           {/* Loading state */}
           {loading && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)] bg-[var(--bg)]/80 backdrop-blur-sm z-10">
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)] bg-[var(--bg)]/80 backdrop-blur-sm z-10 p-6 text-center">
               <RefreshCw size={36} className="animate-spin mb-4 text-[var(--orange)] opacity-80" />
               <p className="text-[15px] font-bold text-[var(--ink)]">Connecting to PackWise API...</p>
               <p className="text-[12px] text-[var(--muted)] mt-1">Retrieving verified inspections</p>
@@ -286,15 +286,15 @@ export default function CasesList() {
 
           {/* Prominent Error / Backend Asleep state */}
           {!loading && error && (
-            <div className="flex flex-col items-center justify-center p-8 md:p-12 text-center my-auto">
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-4 shadow-inner">
-                <AlertTriangle size={32} />
+            <div className="flex flex-col items-center justify-center p-6 sm:p-12 text-center my-auto">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-4 shadow-inner">
+                <AlertTriangle size={28} />
               </div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 text-xs font-bold mb-3">
                 <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
                 Backend Server Unreachable / Asleep
               </div>
-              <h3 className="text-lg font-bold text-[var(--ink)] mb-2 max-w-md">
+              <h3 className="text-base sm:text-lg font-bold text-[var(--ink)] mb-2 max-w-md">
                 Unable to reach PackWise Metrology API
               </h3>
               <p className="text-xs text-[var(--muted)] max-w-md mb-6 leading-relaxed">
@@ -321,8 +321,8 @@ export default function CasesList() {
 
           {/* Empty state */}
           {!loading && !error && filteredData.length === 0 && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)]">
-              <Search size={48} className="mb-4 opacity-20" strokeWidth={1} />
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)] p-6 text-center">
+              <Search size={44} className="mb-4 opacity-20" strokeWidth={1} />
               <p className="text-[15px] font-bold">
                 {cases.length === 0 ? "No inspections yet. Start a new scan!" : "No records match your filters."}
               </p>
@@ -344,11 +344,12 @@ export default function CasesList() {
 
           <AnimatePresence mode="popLayout">
             {!loading && !error && paginatedData.map((caseItem, i) => (
-              <Link key={caseItem.id} href={`/officer/cases/${caseItem.id}`}>
+              <Link key={caseItem.id} href={`/officer/cases/${caseItem.id}`} className="block">
+                {/* Desktop Row */}
                 <motion.div 
                   layout
                   initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, delay: i * 0.03 }}
-                  className="grid grid-cols-12 gap-4 p-4 border-b border-[var(--line)] hover:bg-[var(--bg-2)] hover:shadow-[inset_4px_0_0_var(--orange)] transition-all items-center cursor-pointer group"
+                  className="hidden md:grid grid-cols-12 gap-4 p-4 border-b border-[var(--line)] hover:bg-[var(--bg-2)] hover:shadow-[inset_4px_0_0_var(--orange)] transition-all items-center cursor-pointer group"
                 >
                   <div className="col-span-2 pl-2">
                     <span className="font-mono text-[13px] font-bold text-[var(--ink)] group-hover:text-[var(--orange)] transition-colors">{caseItem.shortId}</span>
@@ -394,6 +395,35 @@ export default function CasesList() {
                     <MoreHorizontal size={16} className="text-[var(--line)] group-hover:text-[var(--ink)] transition-colors" />
                   </div>
                 </motion.div>
+
+                {/* Mobile Card */}
+                <motion.div
+                  layout
+                  initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2, delay: i * 0.03 }}
+                  className="flex md:hidden flex-col gap-2.5 p-4 border-b border-[var(--line)] hover:bg-[var(--bg-2)] transition-colors cursor-pointer"
+                >
+                  <div className="flex justify-between items-center">
+                    <span className="font-mono text-xs font-bold text-[var(--ink)]">{caseItem.shortId}</span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${caseItem.bg} ${caseItem.sColor}`}>
+                      {caseItem.status}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h4 className="font-extrabold text-sm text-[var(--ink)] leading-snug">{caseItem.brand}</h4>
+                    <p className="text-xs text-[var(--muted)] line-clamp-1">{caseItem.product}</p>
+                  </div>
+
+                  <div className="flex justify-between items-center text-[11px] text-[var(--muted)] pt-1 border-t border-[var(--line)]/50">
+                    <span className="truncate max-w-[180px]">{caseItem.premises}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {caseItem.score && (
+                        <span className={`font-bold ${caseItem.sColor}`}>{caseItem.score}</span>
+                      )}
+                      <span>{caseItem.dateString}</span>
+                    </div>
+                  </div>
+                </motion.div>
               </Link>
             ))}
           </AnimatePresence>
@@ -401,11 +431,11 @@ export default function CasesList() {
 
         {/* Pagination Footer */}
         {totalPages > 1 && (
-          <div className="p-4 border-t border-[var(--line)] bg-[var(--bg-2)] flex justify-between items-center">
-            <span className="text-[13px] font-semibold text-[var(--muted)]">
+          <div className="p-4 border-t border-[var(--line)] bg-[var(--bg-2)] flex flex-col sm:flex-row justify-between items-center gap-3">
+            <span className="text-xs sm:text-[13px] font-semibold text-[var(--muted)] text-center sm:text-left">
               Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, filteredData.length)} of {filteredData.length} records
             </span>
-            <div className="flex gap-2">
+            <div className="flex gap-1 sm:gap-2">
               <button 
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
@@ -414,11 +444,11 @@ export default function CasesList() {
                 <ChevronLeft size={16} />
               </button>
               <div className="flex items-center gap-1">
-                {Array.from({ length: Math.min(totalPages, 7) }).map((_, i) => (
+                {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => (
                   <button 
                     key={i}
                     onClick={() => setCurrentPage(i + 1)}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-[13px] font-bold transition-colors ${currentPage === i + 1 ? "bg-[var(--orange)] text-white" : "bg-transparent text-[var(--muted)] hover:bg-[var(--line)] hover:text-[var(--ink)]"}`}
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-xs sm:text-[13px] font-bold transition-colors ${currentPage === i + 1 ? "bg-[var(--orange)] text-white" : "bg-transparent text-[var(--muted)] hover:bg-[var(--line)] hover:text-[var(--ink)]"}`}
                   >
                     {i + 1}
                   </button>

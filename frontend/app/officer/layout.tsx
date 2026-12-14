@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { 
   FileText, Bell, Search, 
-  Terminal, ClipboardList, Archive, Gavel, Scale, Globe 
+  Terminal, ClipboardList, Archive, Gavel, Scale, Globe, ShieldCheck
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
@@ -15,12 +15,12 @@ const NavPill = ({ active, icon, label, href }: { active?: boolean, icon: React.
       <motion.div
         whileHover={!active ? { backgroundColor: "var(--bg-2)" } : {}}
         whileTap={{ scale: 0.96 }}
-        className={`flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer text-xs font-bold uppercase tracking-wider transition-colors duration-200 ${active ? 'text-[var(--bg)]' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
+        className={`flex items-center gap-2 px-4 py-2 rounded-full cursor-pointer text-xs font-bold uppercase tracking-wider transition-colors duration-200 ${active ? 'text-white' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
       >
         {active && (
           <motion.div
             layoutId="nav-pill-active-bg"
-            className="absolute inset-0 bg-[var(--ink)] rounded-full -z-10 shadow-md"
+            className="absolute inset-0 bg-gradient-to-r from-orange-500 via-orange-600 to-amber-600 rounded-full -z-10 shadow-[0_4px_14px_rgba(249,115,22,0.4)]"
             initial={false}
             transition={{ type: "spring", stiffness: 500, damping: 35, mass: 1 }}
           />
@@ -89,13 +89,21 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
   const [showNotifications, setShowNotifications] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isOfficer, setIsOfficer] = useState(false);
   const [notifications, setNotifications] = useState<OfficerNotification[]>(DEFAULT_OFFICER_NOTIFICATIONS);
   const [notifFilter, setNotifFilter] = useState<"all" | "unread" | "violations">("all");
 
   const unreadCount = notifications.filter(n => n.unread).length;
 
+  const isPublicCase = !!(pathname && pathname.startsWith("/officer/cases/") && pathname !== "/officer/cases");
+
   const handleLogout = () => {
-    localStorage.removeItem("userRole");
+    try {
+      localStorage.removeItem("userRole");
+      localStorage.removeItem("auth_token");
+      localStorage.removeItem("sb-access-token");
+      localStorage.removeItem("user");
+    } catch (err) {}
     window.location.href = "/login";
   };
 
@@ -121,67 +129,77 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
   useEffect(() => {
     setMounted(true);
     const role = localStorage.getItem("userRole");
-    if (!role || (role !== "inspector" && role !== "supervisor" && role !== "admin")) {
-      window.location.href = "/login";
+    const hasOfficerRole = role === "inspector" || role === "supervisor" || role === "admin";
+    setIsOfficer(hasOfficerRole);
+
+    if (!hasOfficerRole) {
+      if (isPublicCase) {
+        // Allow public/guest access for direct case inspection & QR verification
+        setIsAuthenticated(true);
+      } else {
+        window.location.href = "/login";
+      }
     } else {
       setIsAuthenticated(true);
     }
 
-    // Load dynamic notifications from real inspections
-    import("@/lib/api").then(({ api }) => {
-      api.getInspections()
-        .then((data: any) => {
-          const items = Array.isArray(data) ? data : (data?.inspections || []);
-          if (items.length > 0) {
-            const mapped: OfficerNotification[] = items.slice(0, 8).map((r: any) => {
-              const comp = r.compliance_result;
-              const isNonCompliant = comp?.status === "FAIL" || comp?.verdict === "non_compliant" || (r.status === "FAILED");
-              const brand = r.product_data?.brand || r.extracted_product?.brand || "";
-              const name = r.product_data?.product_name || r.extracted_product?.product_name || (brand ? `${brand} Product` : "Packaged Commodity");
-              const shortId = r.id.slice(0, 8).toUpperCase();
-              
-              if (isNonCompliant) {
-                return {
-                  id: r.id,
-                  type: "critical",
-                  title: `Violation Flagged #${shortId}`,
-                  body: `${name} — Mandatory PCR declaration non-compliance detected under Rule 6.`,
-                  time: getRelativeTime(r.created_at),
-                  link: `/officer/cases/${r.id}`,
-                  unread: true,
-                };
-              } else {
-                return {
-                  id: r.id,
-                  type: "success",
-                  title: `Audit Verified #${shortId}`,
-                  body: `${name} — All statutory declarations verified compliant with Legal Metrology Rules.`,
-                  time: getRelativeTime(r.created_at),
-                  link: `/officer/cases/${r.id}`,
-                  unread: false,
-                };
-              }
-            });
+    // Load dynamic notifications from real inspections if authenticated officer
+    if (hasOfficerRole) {
+      import("@/lib/api").then(({ api }) => {
+        api.getInspections()
+          .then((data: any) => {
+            const items = Array.isArray(data) ? data : (data?.inspections || []);
+            if (items.length > 0) {
+              const mapped: OfficerNotification[] = items.slice(0, 8).map((r: any) => {
+                const comp = r.compliance_result;
+                const isNonCompliant = comp?.status === "FAIL" || comp?.verdict === "non_compliant" || (r.status === "FAILED");
+                const brand = r.product_data?.brand || r.extracted_product?.brand || "";
+                const name = r.product_data?.product_name || r.extracted_product?.product_name || (brand ? `${brand} Product` : "Packaged Commodity");
+                const shortId = r.id.slice(0, 8).toUpperCase();
+                
+                if (isNonCompliant) {
+                  return {
+                    id: r.id,
+                    type: "critical",
+                    title: `Violation Flagged #${shortId}`,
+                    body: `${name} — Mandatory PCR declaration non-compliance detected under Rule 6.`,
+                    time: getRelativeTime(r.created_at),
+                    link: `/officer/cases/${r.id}`,
+                    unread: true,
+                  };
+                } else {
+                  return {
+                    id: r.id,
+                    type: "success",
+                    title: `Audit Verified #${shortId}`,
+                    body: `${name} — All statutory declarations verified compliant with Legal Metrology Rules.`,
+                    time: getRelativeTime(r.created_at),
+                    link: `/officer/cases/${r.id}`,
+                    unread: false,
+                  };
+                }
+              });
 
-            // Prepend Section 65B certificate notice
-            mapped.unshift({
-              id: "notif-65b",
-              type: "high",
-              title: "Section 65B Digital Evidence Chain",
-              body: "Cryptographic tamper-evident audit logs active for Officer A. K. Sharma (LMO-MH-4081).",
-              time: "Live",
-              link: "/officer/evidence",
-              unread: false,
-            });
+              // Prepend Section 65B certificate notice
+              mapped.unshift({
+                id: "notif-65b",
+                type: "high",
+                title: "Section 65B Digital Evidence Chain",
+                body: "Cryptographic tamper-evident audit logs active for Officer A. K. Sharma (LMO-MH-4081).",
+                time: "Live",
+                link: "/officer/evidence",
+                unread: false,
+              });
 
-            setNotifications(mapped);
-          }
-        })
-        .catch((err: any) => {
-          console.log("Loaded default officer notifications", err);
-        });
-    });
-  }, []);
+              setNotifications(mapped);
+            }
+          })
+          .catch((err: any) => {
+            console.log("Loaded default officer notifications", err);
+          });
+      });
+    }
+  }, [pathname, isPublicCase]);
 
   const filteredNotifications = notifications.filter(n => {
     if (notifFilter === "unread") return n.unread;
@@ -191,16 +209,75 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
 
   if (!mounted || !isAuthenticated) return null;
 
+  // Clean Public Verification Layout for Guests / QR Scans
+  if (isPublicCase && !isOfficer) {
+    return (
+      <div style={{ minHeight: "100vh", background: "var(--bg)", padding: "clamp(8px, 2vw, 16px)", fontFamily: "var(--font)", overflowX: "hidden" }}>
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
+          style={{ 
+            background: "var(--card)", 
+            borderRadius: "clamp(18px, 3vw, 32px)", 
+            padding: "clamp(16px, 3vw, 36px)", 
+            boxShadow: "0 10px 40px -10px rgba(0,0,0,0.06)", 
+            width: "100%",
+            minHeight: "calc(100vh - 32px)",
+            display: "flex",
+            flexDirection: "column"
+          }}
+        >
+          {/* Public Verification Portal Header */}
+          <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 20, paddingBottom: 16, borderBottom: "1px solid var(--line)" }}>
+            <Link href="/" style={{ textDecoration: 'none' }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 800, fontSize: 18, color: "var(--ink)", cursor: "pointer" }}>
+                <img
+                  src="/pw-logo.png"
+                  alt="PackWise Logo"
+                  style={{ width: 32, height: 32, borderRadius: 10, objectFit: "contain", boxShadow: "0 4px 12px rgba(255,87,34,0.2)" }}
+                />
+                <span>PackWise</span>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 100, background: "rgba(16,185,129,0.1)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", display: "flex", alignItems: "center", gap: 4 }}>
+                  <ShieldCheck size={12} /> Public Verification
+                </span>
+              </div>
+            </Link>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "var(--muted)", background: "var(--bg)", padding: "6px 12px", borderRadius: 100, border: "1px solid var(--line)" }}>
+                <Scale size={13} color="var(--orange)" />
+                <span className="hidden sm:inline">Statutory Record (PCR 2011)</span>
+                <span className="sm:hidden">PCR 2011 Verified</span>
+              </div>
+              <Link
+                href="/login"
+                style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", padding: "7px 14px", borderRadius: 100, border: "1px solid var(--line)", background: "transparent", textDecoration: "none" }}
+                className="hover:bg-[var(--bg)]"
+              >
+                Officer Login →
+              </Link>
+            </div>
+          </header>
+
+          <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            {children}
+          </main>
+        </motion.div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ minHeight: "100vh", background: "var(--bg)", padding: "16px", fontFamily: "var(--font)", overflowX: "hidden" }}>
+    <div style={{ minHeight: "100vh", background: "var(--bg)", padding: "clamp(8px, 2vw, 16px)", paddingBottom: "80px", fontFamily: "var(--font)", overflowX: "hidden" }}>
       <motion.div 
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.5, ease: "easeOut" }}
         style={{ 
           background: "var(--card)", 
-          borderRadius: 32, 
-          padding: "32px 48px", 
+          borderRadius: "clamp(18px, 3vw, 32px)", 
+          padding: "clamp(16px, 3vw, 40px)", 
           boxShadow: "0 10px 40px -10px rgba(0,0,0,0.06)", 
           width: "100%",
           minHeight: "calc(100vh - 32px)",
@@ -209,36 +286,37 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
         }}
       >
         {/* Navbar */}
-        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 40 }}>
-          {/* Logo */}
-          <Link href="/" style={{ textDecoration: 'none' }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 700, fontSize: 18, color: "var(--ink)", cursor: "pointer" }}>
-              <img
-                src="/pw-logo.png"
-                alt="PackWise Logo"
-                style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain", boxShadow: "0 4px 10px rgba(255,87,34,0.2)" }}
-              />
-              PackWise
+        <header style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 24 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
+            {/* Logo */}
+            <Link href="/" style={{ textDecoration: 'none' }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 700, fontSize: 18, color: "var(--ink)", cursor: "pointer" }}>
+                <img
+                  src="/pw-logo.png"
+                  alt="PackWise Logo"
+                  style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain", boxShadow: "0 4px 10px rgba(255,87,34,0.2)" }}
+                />
+                <span>PackWise</span>
+              </div>
+            </Link>
+            
+            {/* Desktop Domain-Specific Pills */}
+            <div className="hidden lg:flex" style={{ alignItems: "center", gap: 4, background: "var(--bg)", padding: 6, borderRadius: 100, border: "1px solid var(--line)" }}>
+              <NavPill active={pathname === "/officer" || pathname === "/officer/"} href="/officer" icon={<Terminal size={16} />} label="Command" />
+              <NavPill active={pathname.startsWith("/officer/scan") || pathname.startsWith("/officer/inspection")} href="/officer/scan" icon={<ClipboardList size={16} />} label="Inspections" />
+              <NavPill active={pathname.startsWith("/officer/evidence")} href="/officer/evidence" icon={<Archive size={16} />} label="Evidence" />
+              <NavPill active={pathname.startsWith("/officer/cases")} href="/officer/cases" icon={<Gavel size={16} />} label="Cases" />
+              <NavPill active={pathname.startsWith("/officer/ecommerce")} href="/officer/ecommerce" icon={<Globe size={16} />} label="E-Commerce" />
+              <NavPill active={pathname.startsWith("/officer/rules")} href="/officer/rules" icon={<Scale size={16} />} label="Rules" />
             </div>
-          </Link>
-          
-          {/* Domain-Specific Pills */}
-          <div style={{ display: "flex", alignItems: "center", gap: 4, background: "var(--bg)", padding: 6, borderRadius: 100, border: "1px solid var(--line)" }}>
-            <NavPill active={pathname === "/officer" || pathname === "/officer/"} href="/officer" icon={<Terminal size={16} />} label="Command" />
-            <NavPill active={pathname.startsWith("/officer/scan")} href="/officer/scan" icon={<ClipboardList size={16} />} label="Inspections" />
-            <NavPill active={pathname.startsWith("/officer/evidence")} href="/officer/evidence" icon={<Archive size={16} />} label="Evidence" />
-            <NavPill active={pathname.startsWith("/officer/cases")} href="/officer/cases" icon={<Gavel size={16} />} label="Cases" />
-            <NavPill active={pathname.startsWith("/officer/ecommerce")} href="/officer/ecommerce" icon={<Globe size={16} />} label="E-Commerce" />
-            <NavPill active={pathname.startsWith("/officer/rules")} href="/officer/rules" icon={<Scale size={16} />} label="Rules" />
-          </div>
-          
-          {/* Right Actions */}
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            {/* Search Bar */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--bg)", padding: "10px 20px", borderRadius: 100, border: "1px solid var(--line)" }}>
-              <Search size={16} color="var(--muted)" />
-              <input type="text" placeholder="Search cases..." style={{ border: "none", background: "transparent", outline: "none", fontSize: 13, width: 140, color: "var(--ink)" }} />
-            </div>
+            
+            {/* Right Actions */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {/* Search Bar */}
+              <div className="hidden md:flex" style={{ alignItems: "center", gap: 8, background: "var(--bg)", padding: "8px 16px", borderRadius: 100, border: "1px solid var(--line)" }}>
+                <Search size={15} color="var(--muted)" />
+                <input type="text" placeholder="Search cases..." style={{ border: "none", background: "transparent", outline: "none", fontSize: 12, width: 120, color: "var(--ink)" }} />
+              </div>
             
             {/* Notification */}
             <div style={{ position: "relative" }}>
@@ -427,6 +505,17 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
               </AnimatePresence>
             </div>
           </div>
+          </div>
+
+          {/* Tablet/Mobile Sub-Header Nav Pills (< lg) */}
+          <div className="flex lg:hidden overflow-x-auto no-scrollbar scroll-touch items-center gap-1.5 p-1.5 bg-[var(--bg)] rounded-full border border-[var(--line)] w-full">
+            <NavPill active={pathname === "/officer" || pathname === "/officer/"} href="/officer" icon={<Terminal size={14} />} label="Command" />
+            <NavPill active={pathname.startsWith("/officer/scan") || pathname.startsWith("/officer/inspection")} href="/officer/scan" icon={<ClipboardList size={14} />} label="Inspections" />
+            <NavPill active={pathname.startsWith("/officer/evidence")} href="/officer/evidence" icon={<Archive size={14} />} label="Evidence" />
+            <NavPill active={pathname.startsWith("/officer/cases")} href="/officer/cases" icon={<Gavel size={14} />} label="Cases" />
+            <NavPill active={pathname.startsWith("/officer/ecommerce")} href="/officer/ecommerce" icon={<Globe size={14} />} label="E-Commerce" />
+            <NavPill active={pathname.startsWith("/officer/rules")} href="/officer/rules" icon={<Scale size={14} />} label="Rules" />
+          </div>
         </header>
 
         {/* Main Content Area */}
@@ -445,6 +534,58 @@ export default function OfficerLayout({ children }: { children: React.ReactNode 
           </AnimatePresence>
         </main>
       </motion.div>
+
+      {/* Officer Mobile Native Bottom Dock (visible on < md screens) */}
+      <nav 
+        className="fixed bottom-3 left-3 right-3 z-50 md:hidden bg-[var(--card)]/90 backdrop-blur-xl border border-[var(--line)] rounded-full shadow-[0_12px_36px_rgba(0,0,0,0.18)] px-2 py-1.5 flex items-center justify-around"
+        aria-label="Mobile officer dock"
+      >
+        <Link 
+          href="/officer" 
+          className={`flex flex-col items-center justify-center p-1.5 rounded-full transition-all ${
+            (pathname === "/officer" || pathname === "/officer/") ? "text-[var(--orange)] font-bold scale-105" : "text-[var(--muted)]"
+          }`}
+        >
+          <Terminal size={18} />
+          <span className="text-[10px] tracking-tight mt-0.5">Command</span>
+        </Link>
+        <Link 
+          href="/officer/scan" 
+          className={`flex flex-col items-center justify-center p-1.5 rounded-full transition-all ${
+            pathname.startsWith("/officer/scan") ? "text-[var(--orange)] font-bold scale-105" : "text-[var(--muted)]"
+          }`}
+        >
+          <ClipboardList size={18} />
+          <span className="text-[10px] tracking-tight mt-0.5">Scan</span>
+        </Link>
+        <Link 
+          href="/officer/evidence" 
+          className={`flex flex-col items-center justify-center p-1.5 rounded-full transition-all ${
+            pathname.startsWith("/officer/evidence") ? "text-[var(--orange)] font-bold scale-105" : "text-[var(--muted)]"
+          }`}
+        >
+          <Archive size={18} />
+          <span className="text-[10px] tracking-tight mt-0.5">Evidence</span>
+        </Link>
+        <Link 
+          href="/officer/cases" 
+          className={`flex flex-col items-center justify-center p-1.5 rounded-full transition-all ${
+            pathname.startsWith("/officer/cases") ? "text-[var(--orange)] font-bold scale-105" : "text-[var(--muted)]"
+          }`}
+        >
+          <Gavel size={18} />
+          <span className="text-[10px] tracking-tight mt-0.5">Cases</span>
+        </Link>
+        <Link 
+          href="/officer/rules" 
+          className={`flex flex-col items-center justify-center p-1.5 rounded-full transition-all ${
+            pathname.startsWith("/officer/rules") ? "text-[var(--orange)] font-bold scale-105" : "text-[var(--muted)]"
+          }`}
+        >
+          <Scale size={18} />
+          <span className="text-[10px] tracking-tight mt-0.5">Rules</span>
+        </Link>
+      </nav>
     </div>
   );
 }

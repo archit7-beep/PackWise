@@ -18,9 +18,11 @@ export default function HeroLanding() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   const [toast, setToast] = useState<{ show: boolean; message: string }>({ show: false, message: "" });
 
   const handleBoxClick = () => {
+    if (isUploading) return;
     if (fileInputRef.current) {
       fileInputRef.current.click();
     }
@@ -77,14 +79,17 @@ export default function HeroLanding() {
       return;
     }
 
-    setFileName(files.length > 1 ? `${files.length} files selected` : files[0].name);
+    setFileName(files.length > 1 ? `${files.length} photos selected` : files[0].name);
+    setIsUploading(true);
+
     try {
       const data = await api.uploadInspection(files);
       if (typeof window !== "undefined" && data?.id) {
         localStorage.setItem("latestInspectionId", data.id);
       }
-      setTimeout(() => router.push(`/dashboard?id=${data.id}`), 600);
+      router.push(`/dashboard?id=${data.id}`);
     } catch (err: any) {
+      setIsUploading(false);
       console.error("Upload error:", err);
       const message = err?.message || "Failed to upload and scan images. Please try again.";
       setToast({ show: true, message });

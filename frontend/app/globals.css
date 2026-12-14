@@ -493,6 +493,76 @@ section { position: relative; z-index: 2; }
   #nav .brand > span:nth-child(2) { display: none !important; }
 }
 
+/* ── Universal Mobile Utilities & Responsive Overrides ── */
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+}
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+
+.scroll-touch {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-responsive {
+  width: min(calc(100vw - 24px), 640px) !important;
+  max-height: 90vh !important;
+  overflow-y: auto !important;
+}
+
+@media (max-width: 1024px) {
+  .officer-main-card {
+    padding: 20px 16px !important;
+    border-radius: 24px !important;
+  }
+  .officer-nav-pills {
+    overflow-x: auto !important;
+    white-space: nowrap !important;
+    max-width: 100% !important;
+    padding: 4px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .officer-main-card {
+    padding: 16px 12px !important;
+    border-radius: 20px !important;
+  }
+  .officer-header-wrap {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+  }
+  .officer-search-input {
+    width: 100% !important;
+  }
+  .responsive-grid-stack {
+    grid-template-columns: 1fr !important;
+  }
+  .responsive-flex-stack {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  .mobile-hide {
+    display: none !important;
+  }
+  .mobile-show {
+    display: flex !important;
+  }
+  .mobile-full-width {
+    width: 100% !important;
+  }
+}
+
 /* ── Accessibility: Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -504,4 +574,5 @@ section { position: relative; z-index: 2; }
     scroll-behavior: auto !important;
   }
 }
+
 

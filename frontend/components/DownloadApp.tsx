@@ -74,8 +74,8 @@ export default function DownloadApp() {
               className="inline-block"
             >
               <a
-                href="/PackWise.apk"
-                download="Niyamak_Officer_v2.apk"
+                href="/Niyamak.apk"
+                download="Niyamak.apk"
                 className="group relative flex items-center justify-between gap-6 rounded-full bg-zinc-900 px-8 py-5 text-white transition-all hover:shadow-2xl hover:shadow-zinc-900/25"
               >
                 {/* Button Shine Effect */}

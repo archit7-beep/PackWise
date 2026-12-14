@@ -234,34 +234,34 @@ export default function EvidenceVault() {
     >
       
       {/* ── Top Header ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-[family-name:var(--display)] font-extrabold text-[var(--ink)] tracking-tight flex items-center gap-3 m-0">
-            <span className="w-10 h-10 rounded-xl bg-[rgba(255,87,34,0.1)] border border-[rgba(255,87,34,0.2)] flex items-center justify-center text-[var(--orange)]">
-              <Archive size={22} />
+          <h1 className="text-2xl sm:text-3xl font-[family-name:var(--display)] font-extrabold text-[var(--ink)] tracking-tight flex items-center gap-2.5 m-0">
+            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[rgba(255,87,34,0.1)] border border-[rgba(255,87,34,0.2)] flex items-center justify-center text-[var(--orange)] shrink-0">
+              <Archive size={20} />
             </span>
             Evidence Vault & Seizure Bags
           </h1>
-          <p className="text-[var(--muted)] text-[14px] mt-1 font-medium">
+          <p className="text-[var(--muted)] text-xs sm:text-sm mt-1 font-medium">
             Cryptographically verified Digital Seizure Bags (DSB) and Chain of Custody.
           </p>
         </div>
 
         {/* Top Right Immutable Ledger Badge & Refresh */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
           <button 
             onClick={() => { setLoading(true); fetchEvidence(); }}
-            className="p-2.5 rounded-full border border-[var(--line)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--ink)] hover:scale-105 transition-all shadow-sm"
+            className="p-2 sm:p-2.5 rounded-full border border-[var(--line)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--ink)] hover:scale-105 transition-all shadow-xs cursor-pointer"
             title="Refresh Vault"
           >
-            <RefreshCw size={15} className={loading ? "animate-spin text-[var(--orange)]" : ""} />
+            <RefreshCw size={14} className={loading ? "animate-spin text-[var(--orange)]" : ""} />
           </button>
-          <div className="flex items-center gap-3 bg-[var(--card)] px-5 py-2.5 rounded-full border border-[var(--line)] shadow-sm">
-            <Database size={15} className="text-[var(--muted)]" />
-            <span className="text-xs font-bold text-[var(--ink)] uppercase tracking-wider">
+          <div className="flex items-center gap-2.5 bg-[var(--card)] px-3.5 sm:px-4 py-2 rounded-full border border-[var(--line)] shadow-xs">
+            <Database size={14} className="text-[var(--muted)]" />
+            <span className="text-[10px] sm:text-xs font-bold text-[var(--ink)] uppercase tracking-wider">
               IMMUTABLE LEDGER ACTIVE
             </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)] animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)] animate-pulse" />
           </div>
         </div>
       </div>
@@ -552,8 +552,8 @@ export default function EvidenceVault() {
             </h3>
 
             {/* Stepper Grid / Horizontal Scroll */}
-            <div className="overflow-x-auto pb-2">
-              <div className="min-w-[640px] flex items-start justify-between relative px-6">
+            <div className="overflow-x-auto no-scrollbar scroll-touch pb-2">
+              <div className="min-w-[600px] sm:min-w-[640px] flex items-start justify-between relative px-4 sm:px-6">
                 
                 {/* Horizontal Track Line cleanly connecting between icon centers */}
                 <div 

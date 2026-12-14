@@ -35,41 +35,71 @@ export default function RuleExplorer() {
   });
 
   return (
-    <div className="flex flex-col w-full h-full overflow-hidden px-4 lg:px-8" style={{ height: "calc(100vh - 150px)" }}>
+    <div className="flex flex-col w-full min-h-0 lg:h-[calc(100vh-140px)] px-2 sm:px-4 lg:px-8 pb-12 lg:pb-0">
       
       {/* Clean Minimal Header */}
-      <div className="flex justify-between items-start mb-8 shrink-0">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 shrink-0">
         <div>
-          <h1 className="text-4xl font-[family-name:var(--display)] font-extrabold text-[var(--ink)] tracking-tight mb-3 flex items-center gap-3">
-            <Scale size={32} className="text-[var(--orange)] shrink-0" /> Regulatory Framework
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-[family-name:var(--display)] font-extrabold text-[var(--ink)] tracking-tight mb-1 flex items-center gap-2.5">
+            <Scale size={28} className="text-[var(--orange)] shrink-0" /> Regulatory Framework
           </h1>
-          <p className="text-[var(--muted)] text-[15px] leading-relaxed max-w-3xl mt-2">
+          <p className="text-[var(--muted)] text-xs sm:text-sm leading-relaxed max-w-3xl mt-1">
             Official Legal Metrology (Packaged Commodities) Rules. Encompassing all mandatory declarations and recent amendments.
           </p>
         </div>
         
         {/* Version Toggle */}
-        <div className="flex items-center bg-[var(--card)] p-1 rounded-full border border-[var(--line)] shadow-sm">
+        <div className="flex items-center bg-[var(--card)] p-1 rounded-full border border-[var(--line)] shadow-xs shrink-0 self-start sm:self-auto">
           <button 
             onClick={() => { setActiveVersion("2011"); setActiveRuleId(null); }}
-            className={`px-6 py-2 rounded-full text-sm font-bold transition-all ${activeVersion === "2011" ? 'bg-[var(--ink)] text-[var(--bg)] shadow-md' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
+            className={`px-4 sm:px-6 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-bold transition-all ${activeVersion === "2011" ? 'bg-[var(--ink)] text-[var(--bg)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
           >
-            2011 Framework
+            2011 Rules
           </button>
           <button 
             onClick={() => { setActiveVersion("2026"); setActiveRuleId(null); }}
-            className={`px-6 py-2 rounded-full text-sm font-bold transition-all flex items-center gap-2 ${activeVersion === "2026" ? 'bg-[var(--orange)] text-white shadow-md' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
+            className={`px-4 sm:px-6 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${activeVersion === "2026" ? 'bg-[var(--orange)] text-white shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
           >
-            2026 Draft <Shield size={14} />
+            2026 Draft <Shield size={13} />
           </button>
         </div>
       </div>
 
-      <div className="flex gap-8 flex-1 min-h-0 w-full">
+      {/* Mobile-only horizontal Chapter Pills & Search */}
+      <div className="flex flex-col gap-3 lg:hidden mb-4 shrink-0">
+        <div className="flex items-center gap-2.5 bg-[var(--card)] px-3.5 py-2.5 rounded-2xl border border-[var(--line)] shadow-xs focus-within:border-[var(--orange)]">
+          <Search size={15} className="text-[var(--muted)] shrink-0" />
+          <input 
+            type="text" 
+            placeholder="Search rules, declarations..." 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="bg-transparent border-none outline-none text-xs sm:text-sm font-semibold text-[var(--ink)] w-full placeholder:text-[var(--muted)]" 
+          />
+        </div>
+
+        <div className="flex gap-2 overflow-x-auto no-scrollbar scroll-touch pb-1">
+          {CHAPTERS.map(chapter => (
+            <button 
+              key={chapter}
+              onClick={() => setActiveChapter(chapter)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+                activeChapter === chapter 
+                  ? 'bg-[var(--ink)] text-[var(--bg)] shadow-xs' 
+                  : 'bg-[var(--card)] border border-[var(--line)] text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              {chapter.split(':')[0]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0 w-full overflow-hidden">
         
-        {/* Left Panel: Minimalist Navigation */}
-        <div className="w-80 shrink-0 flex flex-col gap-4">
-          <div className="flex items-center gap-3 bg-[var(--card)] px-4 py-3 rounded-2xl border border-[var(--line)] shadow-sm transition-colors focus-within:border-[var(--orange)] focus-within:ring-2 focus-within:ring-[var(--orange)]/20">
+        {/* Desktop Left Panel: Minimalist Navigation */}
+        <div className="hidden lg:flex w-80 shrink-0 flex-col gap-4">
+          <div className="flex items-center gap-3 bg-[var(--card)] px-4 py-3 rounded-2xl border border-[var(--line)] shadow-xs transition-colors focus-within:border-[var(--orange)] focus-within:ring-2 focus-within:ring-[var(--orange)]/20">
             <Search size={16} className="text-[var(--muted)] shrink-0" />
             <input 
               type="text" 
@@ -81,12 +111,12 @@ export default function RuleExplorer() {
           </div>
           
           <div className="flex-1 overflow-y-auto pr-2 space-y-1 custom-scrollbar">
-            <h3 className="text-[11px] font-black text-[var(--muted)] uppercase tracking-widest mb-5 px-4">Browse by Chapter</h3>
+            <h3 className="text-[11px] font-black text-[var(--muted)] uppercase tracking-widest mb-4 px-3">Browse by Chapter</h3>
             {CHAPTERS.map(chapter => (
               <button 
                 key={chapter}
                 onClick={() => setActiveChapter(chapter)}
-                className={`w-full text-left px-4 py-3.5 rounded-2xl text-[13px] font-bold transition-all flex items-start gap-3 group ${activeChapter === chapter ? 'bg-[var(--ink)] text-[var(--bg)] shadow-md' : 'text-[var(--muted)] hover:bg-[var(--card)] hover:text-[var(--ink)]'}`}
+                className={`w-full text-left px-4 py-3 rounded-2xl text-[13px] font-bold transition-all flex items-start gap-3 group ${activeChapter === chapter ? 'bg-[var(--ink)] text-[var(--bg)] shadow-md' : 'text-[var(--muted)] hover:bg-[var(--card)] hover:text-[var(--ink)]'}`}
               >
                 <BookOpen size={16} className={`shrink-0 mt-0.5 ${activeChapter === chapter ? 'text-[var(--orange)]' : 'text-[var(--muted)] group-hover:text-[var(--ink)]'}`} /> 
                 <span className="leading-snug">{chapter}</span>
@@ -96,7 +126,7 @@ export default function RuleExplorer() {
         </div>
 
         {/* Right Panel: Clean Accordion Rule List */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar pr-4 space-y-4 pb-12">
+        <div className="flex-1 overflow-y-auto custom-scrollbar pr-0 lg:pr-4 space-y-3.5 pb-8">
           <AnimatePresence>
             {filteredRules.map((rule) => {
               const isActive = activeRuleId === rule.id;

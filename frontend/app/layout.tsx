@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Inter_Tight } from "next/font/google";
 import "./globals.css";
 import Loader from "@/components/Loader";
+import ComingSoonToast from "@/components/ComingSoonToast";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -71,6 +72,7 @@ export default function RootLayout({
       </head>
       <body className={`${inter.variable} ${interTight.variable}`} suppressHydrationWarning>
         <Loader />
+        <ComingSoonToast />
         {children}
       </body>
     </html>

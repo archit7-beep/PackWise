@@ -144,7 +144,7 @@ export default function LoginPage() {
                 Secure Password
               </label>
               <div className="absolute right-5 top-1/2 -translate-y-1/2 flex items-center gap-3">
-                <a href="#" className="text-[12px] font-bold text-[var(--orange)] hover:text-orange-600 transition-colors bg-[var(--orange)]/10 px-2 py-1 rounded-md opacity-0 peer-focus:opacity-100 peer-[:not(:placeholder-shown)]:opacity-100 transition-opacity">
+                <a href="#" data-coming-soon="Password Recovery" className="text-[12px] font-bold text-[var(--orange)] hover:text-orange-600 transition-colors bg-[var(--orange)]/10 px-2 py-1 rounded-md opacity-0 peer-focus:opacity-100 peer-[:not(:placeholder-shown)]:opacity-100 transition-opacity">
                   Forgot?
                 </a>
                 <div className="text-[var(--muted)] peer-focus:text-[var(--orange)] transition-colors duration-300">

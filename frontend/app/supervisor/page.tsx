@@ -7,7 +7,7 @@ import {
   Bell, AlertTriangle, Scale, 
   Paperclip, Send, Mic, Sparkles,
   ChevronDown, Filter, UserPlus, Download, CheckCircle, MapPin,
-  X, ClipboardList
+  X, ClipboardList, Copy, Printer, Check, ExternalLink, Eye, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { api, getMediaUrl } from "@/lib/api";
 
@@ -61,6 +61,11 @@ export default function SupervisorDashboard() {
   const [selectedAssignee, setSelectedAssignee] = useState<string | null>(null);
   const [viewCaseData, setViewCaseData] = useState<any>(null);
   const [reviewCaseData, setReviewCaseData] = useState<any>(null);
+  const [selectedViewImgIdx, setSelectedViewImgIdx] = useState(0);
+  const [selectedReviewImgIdx, setSelectedReviewImgIdx] = useState(0);
+  const [noticeModalData, setNoticeModalData] = useState<any>(null);
+  const [noticeCopied, setNoticeCopied] = useState(false);
+  const [supervisorToast, setSupervisorToast] = useState<{ show: boolean; message: string; type: "success" | "error" }>({ show: false, message: "", type: "success" });
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [supervisorNotifs, setSupervisorNotifs] = useState<any[]>([]);
@@ -162,8 +167,18 @@ export default function SupervisorDashboard() {
           const bVal = (bName && typeof bName === 'object' && 'value' in bName) ? bName.value : (bName || '');
           const gVal = (gName && typeof gName === 'object' && 'value' in gName) ? gName.value : (gName || '');
 
+          const rawImgs = r.images || [];
+          const allImages = rawImgs.map((img: any, idx: number) => {
+            const rawPath = img.storage_path || img.image_url || img;
+            const sideName = img.side || (idx === 0 ? "Front Label" : idx === 1 ? "Back Label" : `Side Panel ${idx}`);
+            return {
+              storage_path: rawPath,
+              url: getMediaUrl(rawPath),
+              side: sideName
+            };
+          });
           const rawImg = r.images?.[0]?.storage_path;
-          const imgPath = rawImg ? getMediaUrl(rawImg) : null;
+          const imgPath = allImages[0]?.url || (rawImg ? getMediaUrl(rawImg) : null);
 
           const violationsList = comp?.violations || [];
           const violationsReason = violationsList.length > 0
@@ -184,6 +199,7 @@ export default function SupervisorDashboard() {
             type: "AI Metrology Audit",
             date: new Date(r.created_at).toLocaleDateString(),
             imageUrl: imgPath || null,
+            images: allImages,
             violations: violationsList,
             violationsReason: violationsReason,
             complianceScore: comp?.score ? Math.round(comp.score) : (mappedStatus === "Approved" ? 100 : 65),
@@ -204,12 +220,14 @@ export default function SupervisorDashboard() {
   useEffect(() => {
     if (inspections && inspections.length > 0) {
       const generated = inspections.slice(0, 8).map((item: any) => {
-        const isFlagged = item.status === "Flagged" || item.status === "Failed";
+        const isFlagged = item.status === "Flagged" || item.status === "Failed" || item.status === "Notice Issued";
         const isApproved = item.status === "Approved";
         return {
           id: item.fullId || item.id,
-          title: isFlagged ? `Violation Flagged: #${item.id}` : isApproved ? `Audit Verified: #${item.id}` : `New Metrology Audit: #${item.id}`,
-          desc: isFlagged
+          title: item.status === "Notice Issued" ? `Notice Issued: #${item.id}` : isFlagged ? `Violation Flagged: #${item.id}` : isApproved ? `Audit Verified: #${item.id}` : `New Metrology Audit: #${item.id}`,
+          desc: item.status === "Notice Issued"
+            ? `Official statutory show cause notice was issued for ${item.premise}.`
+            : isFlagged
             ? `Officer A. K. Sharma flagged ${item.premise}: ${item.violations?.[0] || 'Non-compliance detected under Rule 6'}.`
             : isApproved
             ? `Officer A. K. Sharma signed off inspection at ${item.premise}.`
@@ -272,6 +290,8 @@ export default function SupervisorDashboard() {
         : item
     ));
     setViewCaseData(null);
+    setSupervisorToast({ show: true, message: `Case #${caseItem.id} approved & signed off successfully.`, type: "success" });
+    setTimeout(() => setSupervisorToast({ show: false, message: "", type: "success" }), 5000);
   };
 
   const handleDismissOverride = async (caseItem: any) => {
@@ -291,25 +311,74 @@ export default function SupervisorDashboard() {
         : item
     ));
     setReviewCaseData(null);
+    setSupervisorToast({ show: true, message: `Violation flags dismissed for Case #${caseItem.id}.`, type: "success" });
+    setTimeout(() => setSupervisorToast({ show: false, message: "", type: "success" }), 5000);
   };
 
   const handleIssueNotice = async (caseItem: any) => {
     if (!caseItem) return;
     const targetId = caseItem.fullId || caseItem.id;
+    
+    // Construct rich statutory notice draft
+    const brand = caseItem.productData?.metrology?.brand_name;
+    const brandVal = typeof brand === 'object' && brand !== null ? brand.value : (brand || caseItem.premise || "Packaged Product Manufacturer / Packer");
+    const commodity = caseItem.productData?.metrology?.generic_name_of_commodity;
+    const commVal = typeof commodity === 'object' && commodity !== null ? commodity.value : (commodity || "Packaged Commodity");
+    const violationsText = caseItem.violationsReason || "Statutory Non-Compliance detected under Legal Metrology Rules, 2011.";
+    const dateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const noticeRef = `LMO/NOT/${caseItem.id}/${new Date().getFullYear()}`;
+
+    const noticeDraft = `OFFICIAL STATUTORY NOTICE UNDER SECTION 36(1)
+LEGAL METROLOGY ACT, 2009 & PCR RULES 2011
+DIRECTORATE OF LEGAL METROLOGY, GOVERNMENT OF MAHARASHTRA
+
+Ref No: ${noticeRef}
+Date: ${dateStr}
+
+TO:
+M/s ${brandVal}
+Premises: ${caseItem.premise}
+
+SUBJECT: STATUTORY SHOW CAUSE NOTICE FOR VIOLATIONS DETECTED UNDER PCR 2011 (CASE ID: ${caseItem.id})
+
+WHEREAS on ${caseItem.date} at ${caseItem.time}, an authorized statutory inspection of the packaged commodity "${commVal}" was performed under the Legal Metrology Act, 2009 and Legal Metrology (Packaged Commodities) Rules, 2011.
+
+WHEREAS upon automated forensic inspection, the following non-compliance was recorded and digitally certified:
+- Violations: ${violationsText}
+- Statutory Violation: Rule 6(1) / Rule 9 and Section 36(1) of Legal Metrology Act, 2009.
+
+NOW, THEREFORE, YOU ARE HEREBY CALLED UPON to show cause in writing within seven (7) days of receipt of this notice as to why penal proceedings under Section 36 of the Legal Metrology Act, 2009 should not be initiated against you.
+
+Issued By Order,
+Supervising Legal Metrology Officer
+Government of Maharashtra / PackWise Central Metrology Command`;
+
     try {
       await api.submitSupervisorDecision(targetId, {
         decision: "ISSUE_NOTICE",
-        notes: "Statutory Show Cause Notice issued under Legal Metrology (Packaged Commodities) Rules, 2011."
+        notes: `Statutory Show Cause Notice issued (${noticeRef}) under Legal Metrology (Packaged Commodities) Rules, 2011.`
       });
     } catch (err) {
       console.error("Supervisor legal notice failed:", err);
     }
+
     setInspections(prev => prev.map(item => 
       (item.id === caseItem.id || item.fullId === caseItem.fullId) 
-        ? { ...item, status: "Flagged" } 
+        ? { ...item, status: "Notice Issued" } 
         : item
     ));
+
     setReviewCaseData(null);
+    setNoticeModalData({
+      ref: noticeRef,
+      caseId: caseItem.id,
+      premise: caseItem.premise,
+      brand: brandVal,
+      date: dateStr,
+      draft: noticeDraft
+    });
+    setSupervisorToast({ show: true, message: `Legal Show Cause Notice (${noticeRef}) issued successfully!`, type: "success" });
+    setTimeout(() => setSupervisorToast({ show: false, message: "", type: "success" }), 6000);
   };
 
   const handleConfirmAssignment = async () => {
@@ -424,47 +493,126 @@ export default function SupervisorDashboard() {
     return (
       <motion.div variants={containerVariants} initial="hidden" animate="show" style={{ display: "flex", flexDirection: "column", gap: "24px" }} key="dashboard">
       {/* Large Top Widget: Recent Inspections */}
-      <motion.section variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "32px", boxShadow: "var(--shadow-sm)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "32px" }}>
-          <h2 style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 800, color: "var(--ink)", margin: 0, letterSpacing: "-0.02em" }}>Recent Inspections</h2>
-          <div style={{ display: "flex", gap: "12px" }}>
-            <button style={{ display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
-              Today <ChevronDown size={14} />
+      <motion.section variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "clamp(16px, 2.5vw, 32px)", boxShadow: "var(--shadow-sm)" }}>
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+          <div>
+            <h2 style={{ fontFamily: "var(--display)", fontSize: "clamp(20px, 3vw, 24px)", fontWeight: 800, color: "var(--ink)", margin: 0, letterSpacing: "-0.02em" }}>Recent Inspections</h2>
+            <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "var(--muted)" }}>Live field audits and statutory compliance declarations.</p>
+          </div>
+          <div className="flex flex-wrap gap-2 sm:gap-3 items-center w-full sm:w-auto">
+            <button 
+              onClick={() => setActiveTab("Cases")} 
+              style={{ 
+                display: "flex", 
+                alignItems: "center", 
+                gap: "8px", 
+                padding: "8px 16px", 
+                borderRadius: "100px", 
+                border: "1px solid var(--orange)", 
+                background: "rgba(255,87,34,0.08)", 
+                color: "var(--orange)", 
+                fontSize: 12, 
+                fontWeight: 700, 
+                cursor: "pointer",
+                transition: "all 0.2s"
+              }}
+              className="hover:scale-105"
+            >
+              <Scale size={14} /> Cases Section →
             </button>
-            <button style={{ display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
-              <Filter size={14} /> Filter
+            <button data-coming-soon="Inspection Date Range Filter" style={{ display: "flex", alignItems: "center", gap: "6px", padding: "8px 14px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>
+              Today <ChevronDown size={13} />
+            </button>
+            <button data-coming-soon="Statutory Category Filters" style={{ display: "flex", alignItems: "center", gap: "6px", padding: "8px 14px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>
+              <Filter size={13} /> Filter
             </button>
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {inspections.slice(0, 5).map((ins, i) => (
-            <motion.div key={ins.id} whileHover={{ scale: 1.01 }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px", background: "var(--bg)", borderRadius: "16px", border: "1px solid var(--line)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "16px", width: "30%" }}>
-                <div style={{ width: 40, height: 40, borderRadius: "50%", background: "var(--card)", color: "var(--ink)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700 }}>
-                  {ins.initials}
+            <motion.div 
+              key={ins.id} 
+              whileHover={{ scale: 1.01 }} 
+              onClick={() => {
+                if (ins.status === "Flagged" || ins.status === "Notice Issued") {
+                  setReviewCaseData(ins);
+                } else {
+                  setViewCaseData(ins);
+                }
+                setActiveTab("Cases");
+              }}
+              style={{ background: "var(--bg)", borderRadius: "16px", border: "1px solid var(--line)", cursor: "pointer" }}
+              className="p-3 sm:p-4 transition-all"
+            >
+              {/* Desktop Layout */}
+              <div className="hidden md:flex items-center justify-between">
+                <div style={{ display: "flex", alignItems: "center", gap: "16px", width: "30%" }}>
+                  <div style={{ width: 40, height: 40, borderRadius: "50%", background: "var(--card)", color: "var(--ink)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700 }}>
+                    {ins.initials}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{ins.officer}</div>
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{ins.role}</div>
+                  </div>
                 </div>
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>{ins.officer}</div>
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{ins.role}</div>
+                <div style={{ width: "25%", fontSize: 14, color: "var(--ink)", fontWeight: 500 }}>{ins.premise}</div>
+                <div style={{ width: "15%", fontSize: 13, color: "var(--muted)" }}>{ins.time} • {ins.type}</div>
+                <div style={{ width: "15%", display: "flex", justifyContent: "flex-end" }}>
+                  {ins.status === "Approved" && (
+                    <span 
+                      onClick={(e) => { e.stopPropagation(); setViewCaseData(ins); setActiveTab("Cases"); }}
+                      style={{ border: "1px solid rgba(22, 163, 74, 0.3)", color: "#16a34a", background: "rgba(22, 163, 74, 0.05)", padding: "6px 16px", borderRadius: "100px", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+                    >
+                      Clear
+                    </span>
+                  )}
+                  {(ins.status === "Flagged" || ins.status === "Notice Issued") && (
+                    <span 
+                      onClick={(e) => { e.stopPropagation(); setReviewCaseData(ins); setActiveTab("Cases"); }}
+                      style={{ border: "1px solid rgba(255, 37, 0, 0.3)", color: "var(--orange)", background: "rgba(255, 37, 0, 0.05)", padding: "6px 16px", borderRadius: "100px", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+                    >
+                      {ins.status === "Notice Issued" ? "Notice Issued" : "Flagged"}
+                    </span>
+                  )}
+                  {ins.status === "Pending" && (
+                    <span 
+                      onClick={(e) => { e.stopPropagation(); setViewCaseData(ins); setActiveTab("Cases"); }}
+                      style={{ border: "1px solid rgba(139, 92, 246, 0.3)", color: "#8b5cf6", background: "rgba(139, 92, 246, 0.05)", padding: "6px 16px", borderRadius: "100px", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+                    >
+                      Processing
+                    </span>
+                  )}
                 </div>
               </div>
-              <div style={{ width: "25%", fontSize: 14, color: "var(--ink)", fontWeight: 500 }}>{ins.premise}</div>
-              <div style={{ width: "15%", fontSize: 13, color: "var(--muted)" }}>{ins.time} • {ins.type}</div>
-              <div style={{ width: "15%", display: "flex", justifyContent: "flex-end" }}>
-                {ins.status === "Approved" && <span style={{ border: "1px solid rgba(22, 163, 74, 0.3)", color: "#16a34a", background: "rgba(22, 163, 74, 0.05)", padding: "6px 16px", borderRadius: "100px", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>Clear</span>}
-                {ins.status === "Flagged" && <span style={{ border: "1px solid rgba(255, 37, 0, 0.3)", color: "var(--orange)", background: "rgba(255, 37, 0, 0.05)", padding: "6px 16px", borderRadius: "100px", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>Flagged</span>}
-                {ins.status === "Pending" && <span style={{ border: "1px solid rgba(139, 92, 246, 0.3)", color: "#8b5cf6", background: "rgba(139, 92, 246, 0.05)", padding: "6px 16px", borderRadius: "100px", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>Processing</span>}
+
+              {/* Mobile Layout */}
+              <div className="flex md:hidden flex-col gap-2">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <div style={{ width: 28, height: 28, borderRadius: "50%", background: "var(--card)", color: "var(--ink)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700 }}>
+                      {ins.initials}
+                    </div>
+                    <span className="font-bold text-xs text-[var(--ink)]">{ins.officer}</span>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ins.status === "Approved" ? "bg-emerald-500/10 text-emerald-600" : (ins.status === "Flagged" || ins.status === "Notice Issued") ? "bg-red-500/10 text-red-500" : "bg-purple-500/10 text-purple-600"}`}>
+                    {ins.status}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-xs text-[var(--muted)]">
+                  <span className="font-medium text-[var(--ink)]">{ins.premise}</span>
+                  <span>{ins.time}</span>
+                </div>
               </div>
             </motion.div>
           ))}
         </div>
       </motion.section>
 
-      {/* Bottom Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: "24px" }}>
+      {/* Responsive Bottom Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Col 1: Flagged Violations */}
-        <motion.section variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", padding: "24px", border: "1px solid var(--line)", boxShadow: "var(--shadow-sm)", display: "flex", flexDirection: "column" }}>
+        <motion.section variants={itemVariants} className="lg:col-span-4" style={{ background: "var(--card)", borderRadius: "24px", padding: "24px", border: "1px solid var(--line)", boxShadow: "var(--shadow-sm)", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
             <h3 style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--ink)", margin: 0 }}>Flagged Violations</h3>
             <span style={{ fontSize: 12, fontWeight: 600, color: "var(--orange)", cursor: "pointer" }} onClick={() => setActiveTab("Cases")}>View all</span>
@@ -501,7 +649,7 @@ export default function SupervisorDashboard() {
         </motion.section>
 
         {/* Col 2: Active Officers */}
-        <motion.section variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", padding: "24px", border: "1px solid var(--line)", boxShadow: "var(--shadow-sm)" }}>
+        <motion.section variants={itemVariants} className="lg:col-span-4" style={{ background: "var(--card)", borderRadius: "24px", padding: "24px", border: "1px solid var(--line)", boxShadow: "var(--shadow-sm)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
             <h3 style={{ fontFamily: "var(--display)", fontSize: 18, fontWeight: 700, color: "var(--ink)", margin: 0 }}>Active Officers</h3>
             <span style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", cursor: "pointer" }} onClick={() => setActiveTab("Officers")}>View all</span>
@@ -519,7 +667,7 @@ export default function SupervisorDashboard() {
         </motion.section>
 
         {/* Col 3: Groq-Powered AI Assistant */}
-        <motion.section variants={itemVariants} style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "24px", display: "flex", flexDirection: "column", boxShadow: "var(--shadow-sm)", position: "relative", overflow: "hidden", maxHeight: 520 }}>
+        <motion.section variants={itemVariants} className="lg:col-span-4" style={{ background: "var(--card)", borderRadius: "24px", border: "1px solid var(--line)", padding: "24px", display: "flex", flexDirection: "column", boxShadow: "var(--shadow-sm)", position: "relative", overflow: "hidden", maxHeight: 520 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div style={{ width: 38, height: 38, borderRadius: "50%", background: "linear-gradient(135deg, #a5b4fc 0%, #6366f1 100%)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 15px rgba(99, 102, 241, 0.3)" }}>
@@ -665,7 +813,10 @@ export default function SupervisorDashboard() {
           <h2 style={{ fontFamily: "var(--display)", fontSize: 28, fontWeight: 800, color: "var(--ink)", margin: "0 0 8px 0", letterSpacing: "-0.02em" }}>Compliance Analytics & Reports</h2>
           <p style={{ fontSize: 15, color: "var(--muted)", margin: 0, maxWidth: "500px" }}>Generate, view, and export compliance audits across all jurisdictions. Data is synchronized in real-time from the PackWise V2 Rule Engine.</p>
         </div>
-        <button style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px 24px", borderRadius: "100px", border: "none", background: "var(--orange)", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer", boxShadow: "0 4px 20px rgba(255,87,34,0.3)" }}>
+        <button 
+          data-coming-soon="Custom Legal Metrology Report Builder"
+          style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px 24px", borderRadius: "100px", border: "none", background: "var(--orange)", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer", boxShadow: "0 4px 20px rgba(255,87,34,0.3)" }}
+        >
           <Sparkles size={16} /> Generate Custom Report
         </button>
       </motion.div>
@@ -769,8 +920,8 @@ export default function SupervisorDashboard() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
             <h3 style={{ fontSize: 20, fontFamily: "var(--display)", fontWeight: 800, color: "var(--ink)", margin: 0 }}>Available Reports</h3>
             <div style={{ display: "flex", gap: "8px" }}>
-              <span style={{ padding: "6px 12px", borderRadius: "100px", border: "1px solid var(--line)", background: "var(--bg)", fontSize: 12, fontWeight: 600, color: "var(--ink)", cursor: "pointer" }}>PDF</span>
-              <span style={{ padding: "6px 12px", borderRadius: "100px", border: "1px solid transparent", background: "transparent", fontSize: 12, fontWeight: 600, color: "var(--muted)", cursor: "pointer" }}>CSV</span>
+              <span data-coming-soon="PDF Report Batch Filter" style={{ padding: "6px 12px", borderRadius: "100px", border: "1px solid var(--line)", background: "var(--bg)", fontSize: 12, fontWeight: 600, color: "var(--ink)", cursor: "pointer" }}>PDF</span>
+              <span data-coming-soon="CSV Export Matrix" style={{ padding: "6px 12px", borderRadius: "100px", border: "1px solid transparent", background: "transparent", fontSize: 12, fontWeight: 600, color: "var(--muted)", cursor: "pointer" }}>CSV</span>
             </div>
           </div>
 
@@ -792,7 +943,11 @@ export default function SupervisorDashboard() {
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>{rep.size}</span>
-                  <button style={{ width: 40, height: 40, borderRadius: "50%", background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }} className="hover:bg-[var(--ink)] hover:text-[var(--bg)] transition-colors">
+                  <button 
+                    data-coming-soon={`Download ${rep.title}`}
+                    style={{ width: 40, height: 40, borderRadius: "50%", background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }} 
+                    className="hover:bg-[var(--ink)] hover:text-[var(--bg)] transition-colors"
+                  >
                     <Download size={18} />
                   </button>
                 </div>
@@ -842,8 +997,10 @@ export default function SupervisorDashboard() {
             <button onClick={() => setIsCreateCaseOpen(true)} style={{ padding: "8px 16px", borderRadius: "100px", border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 6, boxShadow: "var(--shadow-sm)" }}>
               <span style={{ fontSize: 16 }}>+</span> New Case
             </button>
-            <button style={{ padding: "8px 16px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>All Status</button>
-            <button onClick={() => { setIsAssignCaseOpen(true); setSelectedAssignee(null); }} style={{ padding: "8px 16px", borderRadius: "100px", border: "none", background: "var(--ink)", color: "var(--bg)", fontSize: 13, fontWeight: 700, cursor: "pointer", boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }}>Assign Open Cases</button>
+            <button data-coming-soon="Status Filter Matrix" style={{ padding: "8px 16px", borderRadius: "100px", border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>All Status</button>
+            {inspections.some(i => i.officer === "Unassigned") && (
+              <button onClick={() => { setIsAssignCaseOpen(true); setSelectedAssignee(null); }} style={{ padding: "8px 16px", borderRadius: "100px", border: "none", background: "var(--ink)", color: "var(--bg)", fontSize: 13, fontWeight: 700, cursor: "pointer", boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }}>Assign Open Cases</button>
+            )}
           </div>
         </div>
 
@@ -1189,7 +1346,7 @@ export default function SupervisorDashboard() {
                         <div style={{ fontSize: 12, color: "var(--muted)" }}>supervisor@packwise.com</div>
                       </div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                        <button style={{ padding: "8px 12px", background: "transparent", border: "none", textAlign: "left", fontSize: 13, fontWeight: 600, color: "var(--ink)", borderRadius: 8, cursor: "pointer" }} className="hover:bg-[var(--bg)]">Settings</button>
+                        <button data-coming-soon="Supervisor System Settings" style={{ padding: "8px 12px", background: "transparent", border: "none", textAlign: "left", fontSize: 13, fontWeight: 600, color: "var(--ink)", borderRadius: 8, cursor: "pointer" }} className="hover:bg-[var(--bg)]">Settings</button>
                         <button onClick={() => { localStorage.clear(); window.location.href = "/login"; }} style={{ padding: "8px 12px", background: "rgba(255,87,34,0.1)", border: "none", textAlign: "left", fontSize: 13, fontWeight: 700, color: "var(--orange)", borderRadius: 8, cursor: "pointer" }} className="hover:bg-orange-500/20">Log Out</button>
                       </div>
                     </motion.div>
@@ -1488,20 +1645,74 @@ export default function SupervisorDashboard() {
                 </button>
               </div>
 
-              {/* Product Scan Evidence Image */}
-              {viewCaseData.imageUrl && (
-                <div style={{ marginBottom: 24, borderRadius: 20, overflow: "hidden", border: "1px solid var(--line)", background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative" }}>
-                  <img 
-                    src={viewCaseData.imageUrl} 
-                    alt={viewCaseData.premise || "Inspection Photo"} 
-                    style={{ width: "100%", maxHeight: "240px", objectFit: "contain", background: "var(--card)" }} 
-                  />
-                  <div style={{ width: "100%", padding: "8px 14px", background: "var(--card)", borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink)" }}>Audited Package Label</span>
-                    <span style={{ fontSize: 11, color: "var(--muted)" }}>Score: {viewCaseData.complianceScore ?? 100}%</span>
+              {/* Product Scan Evidence Images (All Captured Angles) */}
+              {(() => {
+                const imgList = (viewCaseData.images && viewCaseData.images.length > 0)
+                  ? viewCaseData.images
+                  : viewCaseData.imageUrl
+                  ? [{ url: viewCaseData.imageUrl, side: "Primary Evidence" }]
+                  : [];
+                const activeImg = imgList[selectedViewImgIdx] || imgList[0];
+
+                if (imgList.length === 0) return null;
+
+                return (
+                  <div style={{ marginBottom: 24, borderRadius: 20, overflow: "hidden", border: "1px solid var(--line)", background: "var(--bg)", display: "flex", flexDirection: "column" }}>
+                    <div style={{ position: "relative", minHeight: "220px", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--card)", padding: 12 }}>
+                      <img 
+                        src={activeImg?.url} 
+                        alt={activeImg?.side || viewCaseData.premise || "Inspection Photo"} 
+                        style={{ maxWidth: "100%", maxHeight: "260px", objectFit: "contain", borderRadius: 12 }} 
+                      />
+                      {activeImg?.url && (
+                        <a
+                          href={activeImg.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open Full Image"
+                          style={{ position: "absolute", top: 12, right: 12, width: 32, height: 32, borderRadius: "50%", background: "rgba(0,0,0,0.6)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}
+                        >
+                          <ExternalLink size={14} />
+                        </a>
+                      )}
+                    </div>
+                    
+                    {/* Multi-image thumbnail selector */}
+                    {imgList.length > 1 && (
+                      <div style={{ display: "flex", gap: 8, padding: "10px 14px", background: "var(--bg)", borderTop: "1px solid var(--line)", overflowX: "auto" }}>
+                        {imgList.map((img: any, idx: number) => (
+                          <button
+                            key={idx}
+                            onClick={() => setSelectedViewImgIdx(idx)}
+                            style={{
+                              position: "relative",
+                              width: 52,
+                              height: 52,
+                              borderRadius: 10,
+                              overflow: "hidden",
+                              border: selectedViewImgIdx === idx ? "2px solid var(--orange)" : "1px solid var(--line)",
+                              cursor: "pointer",
+                              padding: 0,
+                              flexShrink: 0,
+                              background: "var(--card)"
+                            }}
+                          >
+                            <img src={img.url} alt={img.side} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <span style={{ position: "absolute", bottom: 1, right: 1, background: "rgba(0,0,0,0.7)", color: "#fff", fontSize: 8, fontWeight: 700, padding: "0 3px", borderRadius: 3 }}>
+                              {img.side?.slice(0, 5) || `#${idx + 1}`}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ width: "100%", padding: "8px 14px", background: "var(--card)", borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink)" }}>{activeImg?.side || "Audited Package Label"}</span>
+                      <span style={{ fontSize: 11, color: "var(--muted)" }}>Score: {viewCaseData.complianceScore ?? 100}%</span>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
                 <div style={{ background: "var(--bg)", padding: 16, borderRadius: 16, border: "1px solid var(--line)" }}>
@@ -1613,55 +1824,113 @@ export default function SupervisorDashboard() {
                   </p>
                 </div>
 
-                <h4 style={{ fontSize: 13, fontWeight: 800, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 16px 0" }}>Evidence Captured</h4>
+                <h4 style={{ fontSize: 13, fontWeight: 800, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 16px 0" }}>Evidence Captured (All Angles)</h4>
                 
-                {/* Evidence Image */}
-                {reviewCaseData.imageUrl ? (
-                  <div style={{ marginBottom: 28, borderRadius: 20, overflow: "hidden", border: "1px solid rgba(255,87,34,0.3)", background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                    <img 
-                      src={reviewCaseData.imageUrl} 
-                      alt={reviewCaseData.premise || "Inspection Evidence"} 
-                      style={{ width: "100%", maxHeight: "260px", objectFit: "contain", background: "var(--card)" }} 
-                    />
-                    <div style={{ width: "100%", padding: "10px 16px", background: "rgba(255,87,34,0.05)", borderTop: "1px solid rgba(255,87,34,0.15)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--orange)" }}>Product Label Evidence</span>
-                      <span style={{ fontSize: 12, color: "var(--muted)" }}>Case {reviewCaseData.id}</span>
+                {/* Evidence Image Gallery */}
+                {(() => {
+                  const imgList = (reviewCaseData.images && reviewCaseData.images.length > 0)
+                    ? reviewCaseData.images
+                    : reviewCaseData.imageUrl
+                    ? [{ url: reviewCaseData.imageUrl, side: "Primary Evidence" }]
+                    : [];
+                  const activeImg = imgList[selectedReviewImgIdx] || imgList[0];
+
+                  if (imgList.length === 0) {
+                    return (
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 28 }}>
+                        <div style={{ height: 140, borderRadius: 16, background: "var(--bg)", border: "1px dashed var(--line)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}>
+                          <div style={{ width: 40, height: 40, borderRadius: 8, background: "rgba(255,87,34,0.1)", color: "var(--orange)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}><ClipboardList size={20} /></div>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>Evidence_Front.jpg</span>
+                        </div>
+                        <div style={{ height: 140, borderRadius: 16, background: "var(--bg)", border: "1px dashed var(--line)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}>
+                          <div style={{ width: 40, height: 40, borderRadius: 8, background: "rgba(255,87,34,0.1)", color: "var(--orange)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}><ClipboardList size={20} /></div>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>Evidence_Back.jpg</span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div style={{ marginBottom: 28, borderRadius: 20, overflow: "hidden", border: "1px solid rgba(255,87,34,0.3)", background: "var(--bg)", display: "flex", flexDirection: "column" }}>
+                      <div style={{ position: "relative", minHeight: "220px", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--card)", padding: 12 }}>
+                        <img 
+                          src={activeImg?.url} 
+                          alt={activeImg?.side || reviewCaseData.premise || "Inspection Evidence"} 
+                          style={{ maxWidth: "100%", maxHeight: "260px", objectFit: "contain", borderRadius: 12 }} 
+                        />
+                        {activeImg?.url && (
+                          <a
+                            href={activeImg.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open Full Image"
+                            style={{ position: "absolute", top: 12, right: 12, width: 32, height: 32, borderRadius: "50%", background: "rgba(0,0,0,0.6)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
+                      </div>
+
+                      {/* Multi-image thumbnail selector */}
+                      {imgList.length > 1 && (
+                        <div style={{ display: "flex", gap: 8, padding: "10px 14px", background: "var(--bg)", borderTop: "1px solid rgba(255,87,34,0.15)", overflowX: "auto" }}>
+                          {imgList.map((img: any, idx: number) => (
+                            <button
+                              key={idx}
+                              onClick={() => setSelectedReviewImgIdx(idx)}
+                              style={{
+                                position: "relative",
+                                width: 56,
+                                height: 56,
+                                borderRadius: 10,
+                                overflow: "hidden",
+                                border: selectedReviewImgIdx === idx ? "2.5px solid var(--orange)" : "1px solid var(--line)",
+                                cursor: "pointer",
+                                padding: 0,
+                                flexShrink: 0,
+                                background: "var(--card)"
+                              }}
+                            >
+                              <img src={img.url} alt={img.side} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              <span style={{ position: "absolute", bottom: 1, right: 1, background: "rgba(0,0,0,0.75)", color: "#fff", fontSize: 8, fontWeight: 700, padding: "0 3px", borderRadius: 3 }}>
+                                {img.side?.slice(0, 5) || `#${idx + 1}`}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div style={{ width: "100%", padding: "10px 16px", background: "rgba(255,87,34,0.05)", borderTop: "1px solid rgba(255,87,34,0.15)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--orange)" }}>{activeImg?.side || "Product Label Evidence"}</span>
+                        <span style={{ fontSize: 12, color: "var(--muted)" }}>Case {reviewCaseData.id}</span>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 28 }}>
-                    <div style={{ height: 140, borderRadius: 16, background: "var(--bg)", border: "1px dashed var(--line)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}>
-                      <div style={{ width: 40, height: 40, borderRadius: 8, background: "rgba(255,87,34,0.1)", color: "var(--orange)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}><ClipboardList size={20} /></div>
-                      <span style={{ fontSize: 12, fontWeight: 600 }}>Evidence_01.jpg</span>
-                    </div>
-                    <div style={{ height: 140, borderRadius: 16, background: "var(--bg)", border: "1px dashed var(--line)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}>
-                      <div style={{ width: 40, height: 40, borderRadius: 8, background: "rgba(255,87,34,0.1)", color: "var(--orange)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8 }}><ClipboardList size={20} /></div>
-                      <span style={{ fontSize: 12, fontWeight: 600 }}>Evidence_02.jpg</span>
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Supervisor Action Bar */}
-                <div style={{ display: "flex", gap: 12 }}>
+                <div className="flex flex-col sm:flex-row gap-3">
                   <button 
                     onClick={() => handleDismissOverride(reviewCaseData)} 
-                    style={{ flex: 1, padding: "16px", borderRadius: 100, border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 14, fontWeight: 800, cursor: "pointer", transition: "0.2s" }} 
+                    style={{ flex: 1, padding: "14px 20px", borderRadius: 100, border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", fontSize: 13, fontWeight: 800, cursor: "pointer", transition: "0.2s" }} 
                     className="hover:bg-[var(--bg)]"
                   >
                     Dismiss / Override
                   </button>
-                  <button 
-                    onClick={() => {
-                      setIsAssignCaseOpen(true);
-                      setReviewCaseData(null);
-                    }}
-                    style={{ flex: 1, padding: "16px", borderRadius: 100, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontSize: 14, fontWeight: 800, cursor: "pointer", transition: "0.2s" }}
-                  >
-                    Assign Field Officer
-                  </button>
+                  {reviewCaseData.officer === "Unassigned" && (
+                    <button 
+                      onClick={() => {
+                        setIsAssignCaseOpen(true);
+                        setReviewCaseData(null);
+                      }}
+                      style={{ flex: 1, padding: "14px 20px", borderRadius: 100, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontSize: 13, fontWeight: 800, cursor: "pointer", transition: "0.2s" }}
+                    >
+                      Assign Field Officer
+                    </button>
+                  )}
                   <button 
                     onClick={() => handleIssueNotice(reviewCaseData)} 
-                    style={{ flex: 1.5, padding: "16px", borderRadius: 100, border: "none", background: "var(--orange)", color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer", boxShadow: "0 10px 30px rgba(255,87,34,0.25)", transition: "0.2s" }} 
+                    style={{ flex: 1.5, padding: "14px 22px", borderRadius: 100, border: "none", background: "var(--orange)", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", boxShadow: "0 10px 30px rgba(255,87,34,0.25)", transition: "0.2s" }} 
                     className="hover:-translate-y-1"
                   >
                     Issue Legal Notice
@@ -1670,6 +1939,121 @@ export default function SupervisorDashboard() {
               </div>
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      {/* Official Legal Show Cause Notice Dialog */}
+      <AnimatePresence>
+        {noticeModalData && (
+          <div style={{ position: "fixed", inset: 0, zIndex: 120, display: "flex", alignItems: "center", justifyContent: "center", padding: "clamp(10px, 2.5vw, 24px)" }}>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(10px)" }} onClick={() => setNoticeModalData(null)} />
+            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} transition={{ type: "spring", damping: 25, stiffness: 300 }} style={{ width: "100%", maxWidth: 680, maxHeight: "90vh", display: "flex", flexDirection: "column", background: "var(--card)", borderRadius: "clamp(18px, 3vw, 28px)", position: "relative", zIndex: 121, boxShadow: "0 30px 80px rgba(0,0,0,0.3)", border: "1px solid var(--line)", overflow: "hidden" }}>
+              
+              {/* Header */}
+              <div style={{ padding: "clamp(16px, 3vw, 24px)", background: "linear-gradient(135deg, rgba(255,87,34,0.1), transparent)", borderBottom: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={{ width: 38, height: 38, borderRadius: 12, background: "var(--orange)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 12px rgba(255,87,34,0.3)", flexShrink: 0 }}>
+                    <Scale size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ fontSize: "clamp(15px, 2.5vw, 18px)", fontWeight: 800, fontFamily: "var(--display)", color: "var(--ink)", margin: 0 }}>Official Statutory Notice Issued</h3>
+                    <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>Ref: {noticeModalData.ref} · Case #{noticeModalData.caseId}</p>
+                  </div>
+                </div>
+                <button onClick={() => setNoticeModalData(null)} style={{ background: "var(--bg)", border: "1px solid var(--line)", borderRadius: "50%", width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink)", cursor: "pointer", flexShrink: 0 }}>
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Monospace Notice Draft Container */}
+              <div style={{ padding: "clamp(16px, 3vw, 24px)", flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
+                <div style={{ background: "var(--bg)", border: "1px solid var(--line)", borderRadius: 16, padding: "clamp(12px, 2vw, 20px)", fontFamily: "monospace", fontSize: 11, lineHeight: 1.6, whiteSpace: "pre-wrap", color: "var(--ink)", maxHeight: "380px", overflowY: "auto" }}>
+                  {noticeModalData.draft}
+                </div>
+              </div>
+
+              {/* Action Footer */}
+              <div className="flex flex-col sm:flex-row gap-2.5 justify-end items-stretch sm:items-center p-4 sm:p-6 bg-[var(--bg)] border-t border-[var(--line)]">
+                <button 
+                  onClick={() => {
+                    navigator.clipboard.writeText(noticeModalData.draft);
+                    setNoticeCopied(true);
+                    setTimeout(() => setNoticeCopied(false), 2500);
+                  }}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "10px 18px", borderRadius: 100, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontSize: 12, fontWeight: 700, cursor: "pointer", transition: "0.2s" }}
+                >
+                  {noticeCopied ? <Check size={14} color="#10b981" /> : <Copy size={14} />}
+                  {noticeCopied ? "Notice Copied!" : "Copy Notice Text"}
+                </button>
+                <button 
+                  onClick={() => {
+                    const printWindow = window.open('', '_blank');
+                    if (printWindow) {
+                      printWindow.document.write(`
+                        <html>
+                          <head>
+                            <title>Statutory Notice - ${noticeModalData.ref}</title>
+                            <style>
+                              body { font-family: monospace; padding: 40px; line-height: 1.6; font-size: 13px; color: #111; }
+                              .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 15px; margin-bottom: 25px; font-weight: bold; }
+                              pre { white-space: pre-wrap; font-family: monospace; }
+                            </style>
+                          </head>
+                          <body>
+                            <div class="header">
+                              DIRECTORATE OF LEGAL METROLOGY<br/>GOVERNMENT OF MAHARASHTRA
+                            </div>
+                            <pre>${noticeModalData.draft}</pre>
+                          </body>
+                        </html>
+                      `);
+                      printWindow.document.close();
+                      printWindow.print();
+                    }
+                  }}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "10px 20px", borderRadius: 100, border: "none", background: "var(--orange)", color: "#fff", fontSize: 12, fontWeight: 800, cursor: "pointer", boxShadow: "0 4px 15px rgba(255,87,34,0.25)" }}
+                >
+                  <Printer size={14} /> Print / Save PDF
+                </button>
+              </div>
+
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Floating Supervisor Toast */}
+      <AnimatePresence>
+        {supervisorToast.show && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.9 }}
+            transition={{ duration: 0.3 }}
+            style={{
+              position: "fixed",
+              bottom: 32,
+              right: 32,
+              zIndex: 999,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "14px 22px",
+              background: "var(--card)",
+              color: "var(--ink)",
+              borderRadius: 16,
+              border: "1px solid var(--line)",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.15)",
+            }}
+          >
+            <div style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(16, 185, 129, 0.12)", color: "#10b981", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <CheckCircle size={18} />
+            </div>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{supervisorToast.message}</span>
+            <button onClick={() => setSupervisorToast({ show: false, message: "", type: "success" })} style={{ marginLeft: 8, background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6 }}>
+              ✕
+            </button>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

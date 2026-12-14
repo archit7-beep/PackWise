@@ -3,12 +3,93 @@ import React, { useState, useEffect } from "react";
 import { 
   ArrowLeft, Download, ShieldAlert, AlertTriangle, CheckCircle, Clock, 
   Info, ExternalLink, Sparkles, Scale, FileText, CheckSquare, RefreshCw, XCircle, AlertCircle, BrainCircuit,
-  ChevronLeft, ChevronRight, Layers, Eye, X, Zap
+  ChevronLeft, ChevronRight, Layers, Eye, X, Zap, ImageIcon
 } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { api, getMediaUrl } from "@/lib/api";
+
+function EvidencePlaceholder({ 
+  panelIdx = 0, 
+  sideName = "Front Label" 
+}: { 
+  panelIdx?: number; 
+  sideName?: string; 
+}) {
+  return (
+    <div
+      style={{
+        width: "100%",
+        minHeight: "280px",
+        borderRadius: "20px",
+        background: "linear-gradient(145deg, var(--card), var(--bg-2))",
+        border: "1.5px dashed var(--line)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "36px 24px",
+        textAlign: "center",
+        gap: "14px",
+      }}
+    >
+      <div 
+        style={{ 
+          width: 58, 
+          height: 58, 
+          borderRadius: "18px", 
+          background: "rgba(255, 87, 34, 0.08)", 
+          border: "1px solid rgba(255, 87, 34, 0.16)", 
+          display: "flex", 
+          alignItems: "center", 
+          justifyContent: "center",
+          color: "var(--orange)",
+        }}
+      >
+        <ImageIcon size={26} />
+      </div>
+
+      <div>
+        <h4 style={{ margin: "0 0 4px 0", fontSize: 16, fontWeight: 800, color: "var(--ink)", fontFamily: "var(--display)" }}>
+          No Image Available
+        </h4>
+        <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", maxWidth: 320, lineHeight: 1.45 }}>
+          Photograph not captured for {sideName}. Metrology Rule 6(1) audit verified from digital declaration data.
+        </p>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+        <span 
+          style={{ 
+            fontSize: 11, 
+            fontWeight: 700, 
+            padding: "4px 10px", 
+            borderRadius: 100, 
+            background: "var(--bg)", 
+            border: "1px solid var(--line)", 
+            color: "var(--muted)" 
+          }}
+        >
+          Panel #{panelIdx + 1}
+        </span>
+        <span 
+          style={{ 
+            fontSize: 11, 
+            fontWeight: 700, 
+            padding: "4px 10px", 
+            borderRadius: 100, 
+            background: "rgba(16, 185, 129, 0.08)", 
+            border: "1px solid rgba(16, 185, 129, 0.2)", 
+            color: "#10b981" 
+          }}
+        >
+          Data Recorded
+        </span>
+      </div>
+    </div>
+  );
+}
 
 const MOCK_CASE = {
   brand: "Colgate",
@@ -101,11 +182,270 @@ const MOCK_CASE = {
   ]
 };
 
+function CaseLoadingSkeleton({ caseId }: { caseId: string }) {
+  const [tickerStep, setTickerStep] = useState(0);
+  const shortId = (caseId || "3B44B").slice(0, 5).toUpperCase();
+  const isOfficer = typeof window !== 'undefined' && ['inspector', 'supervisor', 'admin'].includes(localStorage.getItem('userRole') || '');
+
+  const steps = [
+    { title: `Connecting to PackWise Metrology API (Scan ID: PW-${shortId})...`, icon: <Zap size={14} className="text-[var(--orange)]" /> },
+    { title: "Loading Section 65B Digital Evidence Chain & multi-angle panels...", icon: <Layers size={14} className="text-amber-500" /> },
+    { title: "Evaluating Rule 6(1) mandatory packaging declarations...", icon: <Scale size={14} className="text-emerald-500" /> },
+    { title: "Verifying VLM Advisory & legal penalty exposure bands...", icon: <Sparkles size={14} className="text-indigo-400" /> },
+  ];
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTickerStep((prev) => (prev + 1) % steps.length);
+    }, 1200);
+    return () => clearInterval(interval);
+  }, [steps.length]);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "24px", flex: 1, padding: "24px", background: "var(--bg)", minHeight: "100vh" }}>
+      <style>{`#nav { display: none !important; }`}</style>
+
+      {/* Top Header */}
+      <motion.div 
+        initial={{ opacity: 0, y: -10 }} 
+        animate={{ opacity: 1, y: 0 }} 
+        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+          <Link 
+            href={isOfficer ? "/officer/cases" : "/"} 
+            style={{ 
+              width: 44, height: 44, display: "flex", alignItems: "center", justifyContent: "center", 
+              borderRadius: "50%", background: "var(--card)", border: "1px solid var(--line)", 
+              color: "var(--ink)", boxShadow: "var(--shadow-sm)" 
+            }}
+          >
+            <ArrowLeft size={20} />
+          </Link>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "4px" }}>
+              <h1 style={{ fontSize: 24, fontFamily: "var(--display)", fontWeight: 800, margin: 0, letterSpacing: "-0.02em" }}>
+                PW-{shortId}
+              </h1>
+              <span 
+                style={{ 
+                  padding: "4px 12px", borderRadius: "100px", fontSize: 11, fontWeight: 800, 
+                  textTransform: "uppercase", letterSpacing: "0.05em", display: "flex", alignItems: "center", gap: 6,
+                  background: "rgba(255,87,34,0.12)", color: "var(--orange)", border: "1px solid rgba(255,87,34,0.3)"
+                }}
+              >
+                <RefreshCw size={12} className="animate-spin" />
+                Auditing Record
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ width: 140, height: 12, borderRadius: 6, background: "var(--line)", opacity: 0.6 }} />
+              <span style={{ color: "var(--muted)", opacity: 0.4 }}>•</span>
+              <div style={{ width: 100, height: 12, borderRadius: 6, background: "var(--line)", opacity: 0.6 }} />
+            </div>
+          </div>
+        </div>
+
+        <div style={{ width: 160, height: 42, borderRadius: 100, background: "var(--card)", border: "1px solid var(--line)", opacity: 0.6 }} />
+      </motion.div>
+
+      {/* Live Telemetry Stream HUD Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        style={{
+          background: "linear-gradient(135deg, rgba(255,87,34,0.08), rgba(255,152,0,0.04))",
+          border: "1px solid rgba(255,87,34,0.25)",
+          borderRadius: "20px",
+          padding: "16px 24px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "16px",
+          boxShadow: "0 10px 30px -10px rgba(255,87,34,0.15)",
+          backdropFilter: "blur(12px)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+          {/* Radar scanner orb */}
+          <div style={{ position: "relative", width: "42px", height: "42px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <motion.div
+              animate={{ rotate: 360 }}
+              transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+              style={{
+                position: "absolute",
+                inset: 0,
+                borderRadius: "50%",
+                border: "2px dashed var(--orange)",
+                opacity: 0.8,
+              }}
+            />
+            <motion.div
+              animate={{ scale: [0.85, 1.15, 0.85] }}
+              transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "50%",
+                background: "rgba(255,87,34,0.15)",
+                border: "1px solid rgba(255,87,34,0.4)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Zap size={15} color="var(--orange)" />
+            </motion.div>
+          </div>
+
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "3px" }}>
+              <span style={{ fontSize: "10px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--orange)", background: "rgba(255,87,34,0.15)", padding: "2px 8px", borderRadius: "100px" }}>
+                Live Case Telemetry Stream
+              </span>
+              <span style={{ display: "inline-block", width: "6px", height: "6px", borderRadius: "50%", background: "#10b981", boxShadow: "0 0 8px #10b981" }} />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 700, color: "var(--ink)", fontFamily: "var(--display)" }}>
+              {steps[tickerStep].icon}
+              <motion.span
+                key={tickerStep}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.25 }}
+              >
+                {steps[tickerStep].title}
+              </motion.span>
+            </div>
+          </div>
+        </div>
+
+        {/* Progress Meter Bar */}
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: "220px", flex: 1, maxWidth: "340px" }}>
+          <div style={{ flex: 1, height: "6px", background: "var(--line)", borderRadius: "100px", overflow: "hidden", position: "relative" }}>
+            <motion.div
+              animate={{ x: ["-100%", "100%"] }}
+              transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+              style={{ width: "50%", height: "100%", background: "linear-gradient(90deg, transparent, var(--orange), transparent)" }}
+            />
+          </div>
+          <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--muted)", fontFamily: "var(--mono, monospace)" }}>
+            Decoding Case...
+          </span>
+        </div>
+      </motion.div>
+
+      {/* Grid Layout Skeleton (5fr 7fr) */}
+      <div style={{ display: "grid", gridTemplateColumns: "5fr 7fr", gap: "24px", flex: 1, minHeight: 0 }}>
+        
+        {/* Left Column Skeleton */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+          
+          {/* Evidence Image Card Skeleton */}
+          <div style={{ background: "linear-gradient(145deg, var(--card), var(--bg-2))", borderRadius: "28px", padding: "20px", border: "1px solid var(--line)", boxShadow: "var(--shadow)", overflow: "hidden", position: "relative" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Layers size={18} color="var(--orange)" />
+                <div style={{ width: 120, height: 16, borderRadius: 4, background: "var(--line)" }} />
+              </div>
+              <div style={{ width: 60, height: 20, borderRadius: 100, background: "var(--bg)" }} />
+            </div>
+
+            {/* Simulated Viewport Frame */}
+            <div style={{ position: "relative", background: "var(--bg)", borderRadius: "20px", padding: "24px", minHeight: "280px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", overflow: "hidden", border: "1px dashed var(--line)" }}>
+              <motion.div
+                animate={{ opacity: [0.3, 0.7, 0.3] }}
+                transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+                style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}
+              >
+                <div style={{ width: 64, height: 64, borderRadius: "20px", background: "rgba(255,87,34,0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--orange)" }}>
+                  <Layers size={32} />
+                </div>
+                <span style={{ fontSize: "12px", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--muted)" }}>
+                  Loading Evidence Panels & OCR Regions...
+                </span>
+              </motion.div>
+            </div>
+          </div>
+
+          {/* Extracted Declarations Skeleton */}
+          <div style={{ background: "linear-gradient(145deg, var(--card), var(--bg-2))", borderRadius: "28px", padding: "24px", border: "1px solid var(--line)", boxShadow: "var(--shadow)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
+              <div style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(99,102,241,0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "#6366f1" }}>
+                <Info size={18} />
+              </div>
+              <div style={{ width: 180, height: 18, borderRadius: 6, background: "var(--line)" }} />
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((k) => (
+                <div key={k} style={{ background: "var(--bg)", padding: "14px 16px", borderRadius: "16px", borderLeft: "4px solid var(--line)" }}>
+                  <div style={{ width: 70, height: 10, borderRadius: 4, background: "var(--line)", marginBottom: 8, opacity: 0.6 }} />
+                  <div style={{ width: 110, height: 14, borderRadius: 4, background: "var(--line)", opacity: 0.8 }} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        {/* Right Column Skeleton */}
+        <div style={{ background: "linear-gradient(160deg, var(--card), var(--bg-2))", borderRadius: "28px", border: "1px solid var(--line)", boxShadow: "var(--shadow)", padding: "24px 28px", display: "flex", flexDirection: "column", gap: 20 }}>
+          
+          {/* Header & Metrics */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", paddingBottom: 16, borderBottom: "1px solid var(--line)" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ width: 200, height: 22, borderRadius: 6, background: "var(--line)" }} />
+              <div style={{ width: 140, height: 12, borderRadius: 4, background: "var(--line)", opacity: 0.6 }} />
+            </div>
+            <div style={{ width: 110, height: 42, borderRadius: 100, background: "var(--bg)", border: "1px solid var(--line)" }} />
+          </div>
+
+          {/* Fine Exposure & VLM Strip */}
+          <div style={{ display: "flex", gap: "12px" }}>
+            <div style={{ flex: 1, height: 48, borderRadius: 14, background: "rgba(255,87,34,0.06)", border: "1px solid rgba(255,87,34,0.2)" }} />
+            <div style={{ width: 140, height: 48, borderRadius: 14, background: "rgba(99,102,241,0.08)", border: "1px solid rgba(99,102,241,0.2)" }} />
+          </div>
+
+          {/* Filter Tabs Skeleton */}
+          <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
+            {[80, 100, 90, 80, 80, 130].map((w, idx) => (
+              <div key={idx} style={{ width: w, height: 32, borderRadius: 100, background: idx === 0 ? "var(--ink)" : "var(--bg)", opacity: idx === 0 ? 0.9 : 0.6, flexShrink: 0 }} />
+            ))}
+          </div>
+
+          {/* Rule Finding Cards Skeletons */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, flex: 1 }}>
+            {[1, 2, 3].map((item) => (
+              <div key={item} style={{ padding: "20px 24px", borderRadius: "20px", background: "var(--card)", border: "1px solid var(--line)", display: "flex", gap: "16px" }}>
+                <div style={{ width: 44, height: 44, borderRadius: "14px", background: "rgba(255,87,34,0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--orange)", flexShrink: 0 }}>
+                  <AlertTriangle size={20} />
+                </div>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ width: 180, height: 16, borderRadius: 4, background: "var(--line)" }} />
+                    <div style={{ width: 60, height: 20, borderRadius: 100, background: "var(--bg)" }} />
+                  </div>
+                  <div style={{ width: "100%", height: 38, borderRadius: 12, background: "var(--bg)" }} />
+                  <div style={{ width: 160, height: 12, borderRadius: 4, background: "var(--line)", opacity: 0.5 }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
 export default function CaseDetails() {
   const params = useParams();
   const searchParams = useSearchParams();
   const executionTime = searchParams ? searchParams.get('time') : null;
   const caseId = params.id as string;
+  const isOfficer = typeof window !== 'undefined' && ['inspector', 'supervisor', 'admin'].includes(localStorage.getItem('userRole') || '');
   const [mounted, setMounted] = useState(false);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -114,6 +454,13 @@ export default function CaseDetails() {
   const [dismissOfflineBanner, setDismissOfflineBanner] = useState(false);
   const [activeTab, setActiveTab] = useState<"ALL" | "FAIL" | "REVIEW" | "PASS" | "EXEMPT" | "AUDIT">("ALL");
   const [selectedImageIdx, setSelectedImageIdx] = useState<number>(0);
+  const [mainImageError, setMainImageError] = useState(false);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<number, boolean>>({});
+  const [prodImageBroken, setProdImageBroken] = useState<Record<number, boolean>>({});
+
+  useEffect(() => {
+    setMainImageError(false);
+  }, [selectedImageIdx]);
 
   const mapApiResponse = (res: any) => {
     const metrology = res.product_data?.metrology || {};
@@ -124,7 +471,8 @@ export default function CaseDetails() {
     if (res.status === "FAILED") {
       mappedStatus = "Failed";
     } else if (res.status === "COMPLETED") {
-      if (comp?.verdict === "non_compliant") mappedStatus = "Flagged";
+      if (comp?.status === "non_commodity" || res.product_data?.is_packaged_commodity === false) mappedStatus = "Non-Commodity";
+      else if (comp?.verdict === "non_compliant") mappedStatus = "Flagged";
       else if (comp?.verdict === "needs_review" || comp?.verdict === "partial") mappedStatus = "Needs Review";
       else mappedStatus = "Approved";
     }
@@ -498,6 +846,12 @@ export default function CaseDetails() {
       audit_trail: comp?.full_audit_trail || MOCK_CASE.audit_trail,
       llm_verification_status: comp?.llm_verification_status,
       llm_verification_message: comp?.llm_verification_message,
+      is_packaged_commodity: res.product_data?.is_packaged_commodity !== undefined ? res.product_data.is_packaged_commodity : (comp?.status === "non_commodity" ? false : true),
+      commodity_classification: res.product_data?.commodity_classification || (comp?.status === "non_commodity" ? "Document / Non-Commodity" : "Pre-Packaged FMCG Commodity"),
+      classification_reason: res.product_data?.classification_reason || (comp?.status === "non_commodity" ? "Scanned item is identified as a document, circular, or non-prepackaged item." : ""),
+      glare_detected: res.product_data?.glare_detected || res.product_data?.lighting_quality === "HIGH_GLARE",
+      glare_ratio: res.product_data?.glare_ratio || 0,
+      lighting_quality: res.product_data?.lighting_quality || "OPTIMAL",
       _isProcessing: res.status === "PROCESSING" || res.status === "CREATED",
       _isFailed: res.status === "FAILED" && !hasExtractedData,
       _isPartialFail: res.status === "FAILED" && hasExtractedData,
@@ -555,7 +909,7 @@ export default function CaseDetails() {
     return () => clearInterval(pollInterval);
   }, [caseId]);
 
-  if (!mounted || !data) return null;
+  if (!mounted || !data) return <CaseLoadingSkeleton caseId={caseId} />;
 
   // Active product determination: Differentiate Multi-Angle (same product) vs Multi-Product (distinct products)
   const isAngleScan = data.images && data.images.length > 1 && data.images.every((img: any) => {
@@ -589,7 +943,7 @@ export default function CaseDetails() {
   const exemptCount = (currentViolationsList || []).filter((v: any) => v.status === "Exempt").length;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "24px", flex: 1, padding: "24px", background: "var(--bg)", minHeight: "100vh" }}>
+    <div className="pb-28 sm:pb-16 w-full max-w-full overflow-x-hidden" style={{ display: "flex", flexDirection: "column", gap: "20px", flex: 1, padding: "clamp(8px, 2vw, 24px)", background: "var(--bg)", minHeight: "100vh" }}>
       
       <style>{`#nav { display: none !important; }`}</style>
 
@@ -598,10 +952,10 @@ export default function CaseDetails() {
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-center justify-between p-3.5 px-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-semibold shadow-sm"
+          className="flex flex-wrap items-center justify-between gap-3 p-3.5 px-4 sm:px-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-semibold shadow-sm"
         >
           <div className="flex items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
             <span>
               <strong>Offline Mode:</strong> Metrology backend service is asleep or unreachable. Displaying cached inspection record.
             </span>
@@ -617,7 +971,7 @@ export default function CaseDetails() {
                   }
                 }).catch(() => setIsOfflineMode(true)).finally(() => setLoading(false));
               }}
-              className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold transition-all cursor-pointer shadow-sm"
+              className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold transition-all cursor-pointer shadow-sm text-xs"
             >
               Retry Connection
             </button>
@@ -635,35 +989,35 @@ export default function CaseDetails() {
       <motion.div 
         initial={{ opacity: 0, y: -20 }} 
         animate={{ opacity: 1, y: 0 }} 
-        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}
+        className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2"
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", width: "100%" }}>
           <Link 
-            href="/officer/scan" 
+            href={isOfficer ? "/officer/cases" : "/"} 
             style={{ 
-              width: 44, height: 44, display: "flex", alignItems: "center", justifyContent: "center", 
+              width: 42, height: 42, display: "flex", alignItems: "center", justifyContent: "center", 
               borderRadius: "50%", background: "var(--card)", border: "1px solid var(--line)", 
-              color: "var(--ink)", boxShadow: "var(--shadow-sm)" 
+              color: "var(--ink)", boxShadow: "var(--shadow-sm)", flexShrink: 0
             }}
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={18} />
           </Link>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "4px" }}>
-              <h1 style={{ fontSize: 24, fontFamily: "var(--display)", fontWeight: 800, margin: 0, letterSpacing: "-0.02em" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+              <h1 style={{ fontSize: "clamp(20px, 3vw, 24px)", fontFamily: "var(--display)", fontWeight: 800, margin: 0, letterSpacing: "-0.02em" }}>
                 PW-{caseId.substring(0, 5).toUpperCase()}
               </h1>
               
               {/* Dynamic Status Badge */}
               <span 
                 style={{ 
-                  padding: "4px 12px", borderRadius: "100px", fontSize: 11, fontWeight: 800, 
-                  textTransform: "uppercase", letterSpacing: "0.05em", display: "flex", alignItems: "center", gap: 6,
-                  background: currentStatus === "Approved" ? "#10b981" : currentStatus === "Needs Review" ? "#f59e0b" : "var(--orange)",
+                  padding: "3px 10px", borderRadius: "100px", fontSize: 11, fontWeight: 800, 
+                  textTransform: "uppercase", letterSpacing: "0.05em", display: "flex", alignItems: "center", gap: 5,
+                  background: currentStatus === "Approved" ? "#10b981" : currentStatus === "Needs Review" ? "#f59e0b" : currentStatus === "Non-Commodity" ? "#7c3aed" : "var(--orange)",
                   color: "#fff", boxShadow: "0 4px 12px rgba(0,0,0,0.15)"
                 }}
               >
-                {currentStatus === "Approved" ? <CheckCircle size={14} /> : currentStatus === "Needs Review" ? <Clock size={14} /> : <ShieldAlert size={14} />}
+                {currentStatus === "Approved" ? <CheckCircle size={13} /> : currentStatus === "Needs Review" ? <Clock size={13} /> : currentStatus === "Non-Commodity" ? <FileText size={13} /> : <ShieldAlert size={13} />}
                 {currentStatus}
               </span>
 
@@ -671,20 +1025,20 @@ export default function CaseDetails() {
               {executionTime && (
                 <span 
                   style={{ 
-                    padding: "4px 10px", borderRadius: "100px", fontSize: 11, fontWeight: 800, 
-                    display: "flex", alignItems: "center", gap: 5,
+                    padding: "3px 8px", borderRadius: "100px", fontSize: 10, fontWeight: 800, 
+                    display: "flex", alignItems: "center", gap: 4,
                     background: "rgba(245, 158, 11, 0.12)",
                     color: "#d97706", border: "1px solid rgba(245, 158, 11, 0.3)",
                     fontFamily: "var(--font-mono, monospace)"
                   }}
                 >
-                  <Zap size={13} className="text-amber-500 fill-amber-500" />
-                  <span>Audited in {executionTime}</span>
+                  <Zap size={12} className="text-amber-500 fill-amber-500" />
+                  <span>{executionTime}</span>
                 </span>
               )}
             </div>
-            <p style={{ fontSize: 14, fontWeight: 500, color: "var(--muted)", margin: 0 }}>
-              {currentBrand} — {currentName} • Inspected at {data.premises}
+            <p style={{ fontSize: 13, fontWeight: 500, color: "var(--muted)", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {currentBrand} — {currentName} • {data.premises}
             </p>
           </div>
         </div>
@@ -693,17 +1047,85 @@ export default function CaseDetails() {
           onClick={handleDownloadPdf}
           disabled={isDownloadingPdf}
           style={{ 
-            display: "flex", alignItems: "center", gap: "8px", background: "var(--ink)", 
-            color: "var(--bg)", border: "none", padding: "10px 22px", borderRadius: "100px", 
-            fontWeight: 700, fontSize: 14, cursor: isDownloadingPdf ? "wait" : "pointer", boxShadow: "0 4px 15px rgba(0,0,0,0.1)",
-            opacity: isDownloadingPdf ? 0.7 : 1
+            display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", background: "var(--ink)", 
+            color: "var(--bg)", border: "none", padding: "9px 18px", borderRadius: "100px", 
+            fontWeight: 700, fontSize: 13, cursor: isDownloadingPdf ? "wait" : "pointer", boxShadow: "0 4px 15px rgba(0,0,0,0.1)",
+            opacity: isDownloadingPdf ? 0.7 : 1, width: "100%", maxWidth: 220
           }} 
-          className="hover:scale-105 transition-transform"
+          className="hover:scale-102 transition-transform self-stretch sm:self-auto shrink-0"
         >
-          <Download size={16} className={isDownloadingPdf ? "animate-bounce" : ""} />
+          <Download size={15} className={isDownloadingPdf ? "animate-bounce" : ""} />
           {isDownloadingPdf ? "Generating PDF..." : "Export Official PDF"}
         </button>
       </motion.div>
+
+      {/* Non-Commodity Scope Banner if item is not a packaged commodity */}
+      {(data.is_packaged_commodity === false || currentStatus === "Non-Commodity") && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            background: "linear-gradient(135deg, rgba(124, 58, 237, 0.08), rgba(99, 102, 241, 0.05))",
+            border: "1.5px solid rgba(124, 58, 237, 0.25)",
+            borderRadius: "20px",
+            padding: "16px 20px",
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "14px",
+            boxShadow: "0 4px 20px rgba(124, 58, 237, 0.06)"
+          }}
+        >
+          <div style={{
+            width: 36,
+            height: 36,
+            borderRadius: "10px",
+            background: "rgba(124, 58, 237, 0.15)",
+            color: "#7c3aed",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            marginTop: 2
+          }}>
+            <FileText size={20} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+              <h4 style={{ margin: 0, fontSize: 14, fontWeight: 800, color: "#6d28d9", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                Statutory Scope: Non-Packaged Commodity Detected ({data.commodity_classification || "Document / Circular"})
+              </h4>
+              <span style={{ fontSize: 10, fontWeight: 800, padding: "2px 8px", borderRadius: 100, background: "rgba(124, 58, 237, 0.15)", color: "#7c3aed" }}>
+                Section 2(l) LM Act 2009
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--ink)", lineHeight: 1.5, opacity: 0.9 }}>
+              {data.classification_reason || "The uploaded image was classified as a document, circular, or non-prepackaged item. Rule 6(1) mandatory packaging declarations apply exclusively to commodities packed in advance in a bottle, tin, wrapper, or other container for sale or distribution."}
+            </p>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Glare Quality Advisory if High Glare detected */}
+      {data.glare_detected && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          style={{
+            background: "rgba(245, 158, 11, 0.08)",
+            border: "1px solid rgba(245, 158, 11, 0.3)",
+            borderRadius: "16px",
+            padding: "12px 18px",
+            display: "flex",
+            alignItems: "center",
+            gap: "12px"
+          }}
+        >
+          <AlertTriangle size={18} color="#f59e0b" style={{ flexShrink: 0 }} />
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--ink)", lineHeight: 1.4 }}>
+            <strong style={{ color: "#d97706" }}>Lighting Quality Advisory:</strong> Surface light glare detected ({(data.glare_ratio * 100).toFixed(1)}% reflection). Some text regions were enhanced using multi-spectral contrast normalization.
+          </p>
+        </motion.div>
+      )}
 
       {/* Multi-Product Selector Bar if multiple items detected */}
       {hasMultipleProducts && (
@@ -757,9 +1179,18 @@ export default function CaseDetails() {
                   }}
                   className="hover:scale-102"
                 >
-                  <div style={{ width: 32, height: 32, borderRadius: "8px", overflow: "hidden", background: "#f0f0f0", flexShrink: 0, border: "1px solid var(--line)" }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={prod.image} alt={prod.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  <div style={{ width: 32, height: 32, borderRadius: "8px", overflow: "hidden", background: "var(--card)", flexShrink: 0, border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {prodImageBroken[idx] || !prod.image ? (
+                      <Layers size={16} color="var(--orange)" />
+                    ) : (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img 
+                        src={prod.image} 
+                        alt={prod.name} 
+                        onError={() => setProdImageBroken(prev => ({ ...prev, [idx]: true }))}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }} 
+                      />
+                    )}
                   </div>
                   <div style={{ textAlign: "left" }}>
                     <p style={{ margin: 0, fontSize: 13, fontWeight: 800, color: isSelected ? "var(--orange)" : "var(--ink)" }}>{prod.name}</p>
@@ -773,10 +1204,10 @@ export default function CaseDetails() {
       )}
 
       {/* Grid Layout */}
-      <div style={{ display: "grid", gridTemplateColumns: "5fr 7fr", gap: "24px", flex: 1, minHeight: 0 }}>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-0">
         
         {/* Left Column: Source Evidence & Extracted Declarations */}
-        <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+        <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="lg:col-span-5 flex flex-col gap-6">
           
           {/* Source Evidence Card */}
           <div style={{ background: "linear-gradient(145deg, var(--card), var(--bg-2))", borderRadius: "28px", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 50px rgba(0,0,0,0.06), inset 0 2px 4px rgba(255,255,255,0.4)" }}>
@@ -811,19 +1242,30 @@ export default function CaseDetails() {
             </div>
 
             {/* Main Image View with Overlay Controls */}
-            <div style={{ position: "relative", background: "rgba(0,0,0,0.03)", margin: "0 16px 12px 16px", borderRadius: "20px", padding: "16px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: "260px", overflow: "hidden" }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img 
-                src={data.images?.[selectedImageIdx]?.url || data.image} 
-                alt="Source Evidence" 
-                style={{ maxWidth: "100%", maxHeight: "360px", objectFit: "contain", borderRadius: "12px", boxShadow: "0 8px 30px rgba(0,0,0,0.08)", transition: "0.2s transform" }} 
-              />
+            <div style={{ position: "relative", background: "rgba(0,0,0,0.03)", margin: "0 16px 12px 16px", borderRadius: "20px", padding: mainImageError || !(data.images?.[selectedImageIdx]?.url || data.image) ? "0px" : "16px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: "260px", overflow: "hidden" }}>
+              {mainImageError || !(data.images?.[selectedImageIdx]?.url || data.image) ? (
+                <EvidencePlaceholder 
+                  panelIdx={selectedImageIdx} 
+                  sideName={data.images?.[selectedImageIdx]?.side || "Front Label"} 
+                />
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img 
+                  src={data.images?.[selectedImageIdx]?.url || data.image} 
+                  alt="Source Evidence" 
+                  onError={() => setMainImageError(true)}
+                  style={{ maxWidth: "100%", maxHeight: "360px", objectFit: "contain", borderRadius: "12px", boxShadow: "0 8px 30px rgba(0,0,0,0.08)", transition: "0.2s transform" }} 
+                />
+              )}
 
               {/* Prev / Next Chevrons if multi-image */}
               {data.images && data.images.length > 1 && (
                 <>
                   <button
-                    onClick={() => setSelectedImageIdx((prev) => (prev > 0 ? prev - 1 : data.images.length - 1))}
+                    onClick={() => {
+                      setSelectedImageIdx((prev) => (prev > 0 ? prev - 1 : data.images.length - 1));
+                      setMainImageError(false);
+                    }}
                     style={{
                       position: "absolute",
                       left: 12,
@@ -840,14 +1282,18 @@ export default function CaseDetails() {
                       justifyContent: "center",
                       cursor: "pointer",
                       boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                      color: "var(--ink)"
+                      color: "var(--ink)",
+                      zIndex: 10
                     }}
                     aria-label="Previous image"
                   >
                     <ChevronLeft size={20} />
                   </button>
                   <button
-                    onClick={() => setSelectedImageIdx((prev) => (prev < data.images.length - 1 ? prev + 1 : 0))}
+                    onClick={() => {
+                      setSelectedImageIdx((prev) => (prev < data.images.length - 1 ? prev + 1 : 0));
+                      setMainImageError(false);
+                    }}
                     style={{
                       position: "absolute",
                       right: 12,
@@ -864,7 +1310,8 @@ export default function CaseDetails() {
                       justifyContent: "center",
                       cursor: "pointer",
                       boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                      color: "var(--ink)"
+                      color: "var(--ink)",
+                      zIndex: 10
                     }}
                     aria-label="Next image"
                   >
@@ -879,10 +1326,14 @@ export default function CaseDetails() {
               <div style={{ display: "flex", gap: "8px", padding: "0 16px 16px 16px", overflowX: "auto" }}>
                 {data.images.map((imgItem: any, idx: number) => {
                   const isSelected = selectedImageIdx === idx;
+                  const isBroken = brokenThumbs[idx] || !imgItem.url;
                   return (
                     <button
                       key={idx}
-                      onClick={() => setSelectedImageIdx(idx)}
+                      onClick={() => {
+                        setSelectedImageIdx(idx);
+                        setMainImageError(false);
+                      }}
                       style={{
                         position: "relative",
                         flexShrink: 0,
@@ -894,20 +1345,31 @@ export default function CaseDetails() {
                         border: isSelected ? "3px solid var(--orange)" : "2px solid var(--line)",
                         boxShadow: isSelected ? "0 4px 12px rgba(255,87,34,0.3)" : "none",
                         cursor: "pointer",
-                        background: "var(--bg)"
+                        background: "var(--bg)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center"
                       }}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img 
-                        src={imgItem.url} 
-                        alt={`Thumb ${idx + 1}`} 
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }} 
-                      />
+                      {isBroken ? (
+                        <div style={{ width: "100%", height: "100%", background: "#15161a", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, color: "var(--orange)" }}>
+                          <Layers size={18} />
+                          <span style={{ fontSize: 9, fontWeight: 800, color: "#9ca3af" }}>P#{idx + 1}</span>
+                        </div>
+                      ) : (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img 
+                          src={imgItem.url} 
+                          alt={`Thumb ${idx + 1}`} 
+                          onError={() => setBrokenThumbs(prev => ({ ...prev, [idx]: true }))}
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }} 
+                        />
+                      )}
                       <span style={{
                         position: "absolute",
                         bottom: 2,
                         right: 2,
-                        background: "rgba(0,0,0,0.7)",
+                        background: "rgba(0,0,0,0.75)",
                         color: "#fff",
                         fontSize: 9,
                         fontWeight: 800,
@@ -924,34 +1386,33 @@ export default function CaseDetails() {
           </div>
 
           {/* AI Extracted Declarations Card */}
-          <div style={{ background: "linear-gradient(145deg, var(--card), var(--bg-2))", borderRadius: "28px", padding: "24px", boxShadow: "0 20px 50px rgba(0,0,0,0.06), inset 0 2px 4px rgba(255,255,255,0.4)" }}>
-            <h3 style={{ fontWeight: 800, fontSize: 18, margin: "0 0 20px 0", display: "flex", alignItems: "center", gap: "10px" }}>
+          <div className="bg-gradient-to-br from-[var(--card)] to-[var(--bg-2)] rounded-[24px] sm:rounded-[28px] p-4 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.06)] border border-[var(--line)]">
+            <h3 style={{ fontWeight: 800, fontSize: 18, margin: "0 0 16px 0", display: "flex", alignItems: "center", gap: "10px" }}>
               <div style={{ padding: "8px", background: "rgba(99,102,241,0.1)", borderRadius: "12px", color: "#6366f1" }}>
                 <Info size={20} />
               </div>
               Extracted Declarations
             </h3>
             
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 w-full">
               {Object.entries(currentExtractedData).map(([key, value]: [string, any]) => {
                 const label = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
                 const notFound = !value || value === 'Missing/Unreadable' || value === 'Not Found' || value === 'N/A' || value === 'No';
-                const isLong = typeof value === 'string' && value.length > 35;
+                const isLong = typeof value === 'string' && (value.length > 22 || key.includes('details') || key.includes('address') || key.includes('email') || key.includes('website'));
                 
                 return (
                   <div 
                     key={key} 
-                    style={{ 
-                      gridColumn: isLong ? 'span 2' : 'span 1', 
-                      background: "var(--bg)", 
-                      padding: "14px 16px", 
-                      borderRadius: "16px", 
-                      borderLeft: notFound ? '4px solid var(--orange)' : '4px solid #10b981',
-                      boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
+                    className={`${isLong ? 'sm:col-span-2' : 'sm:col-span-1'} col-span-1 bg-[var(--bg)] p-3.5 sm:p-4 rounded-2xl shadow-sm border-l-4 ${notFound ? 'border-l-[var(--orange)]' : 'border-l-emerald-500'} min-w-0 overflow-hidden`}
+                    style={{
+                      wordBreak: "break-word",
+                      overflowWrap: "anywhere"
                     }}
                   >
-                    <p style={{ fontSize: 11, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", margin: "0 0 4px 0" }}>{label}</p>
-                    <p style={{ fontSize: 14, fontWeight: 800, color: notFound ? 'var(--orange)' : 'var(--ink)', margin: 0, lineHeight: 1.4 }}>{String(value) || 'Not Found'}</p>
+                    <p className="text-[10px] sm:text-[11px] font-extrabold text-[var(--muted)] uppercase tracking-wider mb-1">{label}</p>
+                    <p className={`text-xs sm:text-sm font-extrabold ${notFound ? 'text-[var(--orange)]' : 'text-[var(--ink)]'} leading-relaxed`} style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}>
+                      {String(value) || 'Not Found'}
+                    </p>
                   </div>
                 );
               })}
@@ -961,67 +1422,67 @@ export default function CaseDetails() {
           {/* ── Packaging & Sustainability Section ── */}
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             {/* Top 4 Metrics Ribbon */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "12px" }}>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 w-full">
               {/* Packaging Type */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "14px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                 <div>
-                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>♻️</div>
+                  <div style={{ fontSize: "18px", marginBottom: "6px" }}>♻️</div>
                   <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
                     Packaging Type
                   </div>
-                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                  <div style={{ fontSize: "14px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
                     {data.sustainability?.packaging_type || "Flexible Packaging"}
                   </div>
                 </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
-                  {data.sustainability?.material_description || "Standard Commercial Material"}
+                <div style={{ fontSize: "10px", color: "var(--muted)", lineHeight: 1.3 }}>
+                  {data.sustainability?.material_description || "Standard Material"}
                 </div>
               </div>
 
               {/* Recyclability */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "14px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                 <div>
-                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>🌱</div>
+                  <div style={{ fontSize: "18px", marginBottom: "6px" }}>🌱</div>
                   <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
                     Recyclability
                   </div>
-                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                  <div style={{ fontSize: "14px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
                     {data.sustainability?.recyclable || "Recyclable"}
                   </div>
                 </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
+                <div style={{ fontSize: "10px", color: "var(--muted)", lineHeight: 1.3 }}>
                   {data.sustainability?.recycling_detail || "Drop at dry waste centers"}
                 </div>
               </div>
 
               {/* Carbon Footprint */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "14px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                 <div>
-                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>💨</div>
+                  <div style={{ fontSize: "18px", marginBottom: "6px" }}>💨</div>
                   <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
                     Carbon Footprint
                   </div>
-                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                  <div style={{ fontSize: "14px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
                     {data.sustainability?.carbon_footprint || "Low"}
                   </div>
                 </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
+                <div style={{ fontSize: "10px", color: "var(--muted)", lineHeight: 1.3 }}>
                   {data.sustainability?.carbon_footprint_detail || "~1.0 kg CO₂e/unit"}
                 </div>
               </div>
 
               {/* Disposal */}
-              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "16px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <div style={{ background: "var(--card)", borderRadius: "20px", padding: "14px", border: "1px solid var(--line)", boxShadow: "0 4px 15px rgba(0,0,0,0.03)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                 <div>
-                  <div style={{ fontSize: "20px", marginBottom: "8px" }}>🗑️</div>
+                  <div style={{ fontSize: "18px", marginBottom: "6px" }}>🗑️</div>
                   <div style={{ fontSize: "10px", fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "4px" }}>
                     Disposal
                   </div>
-                  <div style={{ fontSize: "15px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
+                  <div style={{ fontSize: "14px", fontWeight: 900, color: "var(--ink)", fontFamily: "var(--display)", lineHeight: 1.2, marginBottom: "4px" }}>
                     {data.sustainability?.disposal || "Segregate"}
                   </div>
                 </div>
-                <div style={{ fontSize: "11px", color: "var(--muted)", lineHeight: 1.3 }}>
+                <div style={{ fontSize: "10px", color: "var(--muted)", lineHeight: 1.3 }}>
                   {data.sustainability?.disposal_bin || "Dry waste bin"}
                 </div>
               </div>
@@ -1129,7 +1590,7 @@ export default function CaseDetails() {
         </motion.div>
 
         {/* Right Column: Rule Engine Analytics */}
-        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} style={{ background: "linear-gradient(160deg, var(--card), var(--bg-2))", borderRadius: "28px", boxShadow: "0 24px 60px rgba(0,0,0,0.06), inset 0 2px 4px rgba(255,255,255,0.4)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="lg:col-span-7 flex flex-col overflow-hidden" style={{ background: "linear-gradient(160deg, var(--card), var(--bg-2))", borderRadius: "28px", boxShadow: "0 24px 60px rgba(0,0,0,0.06), inset 0 2px 4px rgba(255,255,255,0.4)" }}>
           
           {/* Header & Metrics Summary Banner */}
           <div style={{ padding: "24px 28px 16px 28px", borderBottom: "1px solid var(--line)" }}>

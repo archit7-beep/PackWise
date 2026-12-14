@@ -466,7 +466,6 @@ function DetailView({ id }: { id: string }) {
     );
   }
 
-  // If we have no data yet (or API is fetching)
   if (!inspection) {
     return (
       <>
