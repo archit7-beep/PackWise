@@ -110,6 +110,12 @@ class ExtractedProductData(BaseModel):
     nutrition: NutritionData | None = None
     packaging: PackagingData | None = None
     
+    is_packaged_commodity: bool = True
+    commodity_classification: str | None = "FMCG_PACKAGE"
+    classification_reason: str | None = None
+    glare_ratio: float | None = None
+    lighting_quality: str | None = None
+    
     product_type: str | None = None
     confidence_score: float = 0.0
     raw_ocr_length: int | None = None

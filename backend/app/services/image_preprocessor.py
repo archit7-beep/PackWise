@@ -53,15 +53,57 @@ def estimate_glare(img_bgr: np.ndarray) -> float:
     Estimates the percentage of glare (overexposed regions).
     Returns the percentage of pixels that are highly saturated and bright.
     """
+    h, w = img_bgr.shape[:2]
+    total_pixels = max(1, h * w)
     hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
     _, _, v = cv2.split(hsv)
     glare_mask = cv2.threshold(v, 220, 255, cv2.THRESH_BINARY)[1]
-    glare_ratio = cv2.countNonZero(glare_mask) / (img_bgr.shape[0] * img_bgr.shape[1])
-    return glare_ratio
+    glare_ratio = cv2.countNonZero(glare_mask) / total_pixels
+    return float(glare_ratio)
 
 def estimate_contrast(img_gray: np.ndarray) -> float:
     """Estimates contrast using standard deviation of pixel intensities."""
-    return img_gray.std()
+    return float(img_gray.std())
+
+def classify_image_domain(img_bgr: np.ndarray) -> dict:
+    """
+    Ultra-fast (<5ms) CV check for light glare, contrast, and document/paper vs 3D packaging.
+    """
+    h, w = img_bgr.shape[:2]
+    total_pixels = max(1, h * w)
+    
+    img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+    _, s, v = cv2.split(hsv)
+    
+    glare_mask = cv2.threshold(v, 220, 255, cv2.THRESH_BINARY)[1]
+    glare_ratio = float(cv2.countNonZero(glare_mask) / total_pixels)
+    
+    blur_score = float(cv2.Laplacian(img_gray, cv2.CV_64F).var())
+    contrast_score = float(img_gray.std())
+    
+    # Document / Flat paper detection (high white background, low color saturation)
+    white_paper_mask = (v > 180) & (s < 45)
+    white_paper_ratio = float(np.count_nonzero(white_paper_mask) / total_pixels)
+    mean_sat = float(s.mean())
+    
+    is_flat_document = bool(white_paper_ratio > 0.70 and mean_sat < 35.0)
+    
+    lighting_quality = "OPTIMAL"
+    if glare_ratio > 0.20:
+        lighting_quality = "HIGH_GLARE"
+    elif contrast_score < 20.0:
+        lighting_quality = "LOW_CONTRAST"
+        
+    return {
+        "glare_ratio": glare_ratio,
+        "blur_score": blur_score,
+        "contrast_score": contrast_score,
+        "white_paper_ratio": white_paper_ratio,
+        "mean_saturation": mean_sat,
+        "is_flat_document": is_flat_document,
+        "lighting_quality": lighting_quality
+    }
 
 def _detect_skew_angle(img_bgr: np.ndarray) -> float:
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
@@ -156,14 +198,14 @@ def validate_image_quality(img_bgr: np.ndarray, min_blur: float = 10.0, max_glar
         
     return blur_score, glare_ratio, contrast_score
 
-def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
+def preprocess_image(image_path: str, auto_deskew: bool = True, max_width: int = 800) -> np.ndarray:
     """
     Full robust preprocessing pipeline for packaging images.
 
     Returns:
         RGB NumPy array ready for OCR.
     """
-    logger.debug(f"Preprocessing image: {image_path}")
+    logger.debug(f"Preprocessing image: {image_path} with max_width={max_width}")
 
     try:
         img = Image.open(image_path)
@@ -174,7 +216,7 @@ def preprocess_image(image_path: str, auto_deskew: bool = True) -> np.ndarray:
     img = _apply_exif_rotation(img)
 
     # 2. Scale down massive 4K images to cut OCR scan time
-    img = _scale_down_image(img, max_width=1200)
+    img = _scale_down_image(img, max_width=max_width)
 
     # 3. Normalize color mode to RGB
     img = _to_rgb(img)

@@ -1,0 +1,49 @@
+# Specialized NVIDIA CUDA 12.1 GPU Production Dockerfile
+FROM nvidia/cuda:12.1.1-runtime-ubuntu22.04
+
+WORKDIR /app
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV HOST=0.0.0.0
+ENV PORT=8000
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+# Install Python 3.11, OpenCV OS libraries, and Tesseract
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-dev \
+    python3-pip \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    curl \
+    git \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN ln -sf /usr/bin/python3.11 /usr/bin/python && ln -sf /usr/bin/python3.11 /usr/bin/python3
+
+# Install GPU-accelerated PyTorch and CUDA dependencies
+COPY requirements-gpu.txt .
+RUN pip3 install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cu121 && \
+    pip3 install --no-cache-dir -r requirements-gpu.txt
+
+# Copy backend codebase
+COPY . /app
+
+# Ensure uploads and data directories exist
+RUN mkdir -p uploads data/raw
+
+# Healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+EXPOSE 8000
+
+# Start Gunicorn production server with GPU acceleration
+CMD ["gunicorn", "-c", "gunicorn_conf.py", "app.main:app"]

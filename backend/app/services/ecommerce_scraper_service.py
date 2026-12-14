@@ -211,8 +211,115 @@ PRESET_LISTINGS: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _extract_all_images_from_soup(soup: BeautifulSoup, base_url: str) -> List[str]:
+    """Universal high-resolution image extractor across Amazon, Flipkart, Quick-Commerce, and standard e-commerce."""
+    found_images: List[str] = []
+    seen_ids = set()
+
+    def add_img(img_url: Optional[str]):
+        if not img_url:
+            return
+        img_url = img_url.strip()
+        if not img_url or img_url.startswith("data:") or img_url.endswith(".svg"):
+            return
+            
+        full_url = urllib.parse.urljoin(base_url, img_url)
+        if not full_url.startswith("http"):
+            return
+            
+        lower = full_url.lower()
+        junk_keywords = ["icon", "logo", "sprite", "pixel", "blank", "1x1", "star", "badge", "prime-logo", "nav-", "spinner", "loader", "grey-pixel", "play-icon", "video-"]
+        if any(k in lower for k in junk_keywords) and "product" not in lower:
+            return
+
+        # Amazon Image Normalization & High-Res Upgrade
+        if "media-amazon.com/images/I/" in full_url or "ssl-images-amazon.com/images/I/" in full_url:
+            m = re.search(r'/images/I/([^._]+)', full_url)
+            if m:
+                img_id = m.group(1)
+                if img_id in seen_ids:
+                    return
+                seen_ids.add(img_id)
+                high_res_url = f"https://m.media-amazon.com/images/I/{img_id}._AC_SL1500_.jpg"
+                found_images.append(high_res_url)
+                return
+
+        # Flipkart Image Upgrade
+        if "rukminim" in full_url:
+            full_url = re.sub(r'/image/\d+/\d+/', '/image/832/832/', full_url)
+
+        if full_url not in found_images:
+            found_images.append(full_url)
+
+    # 1. Amazon dynamic images (Landing & Alt images)
+    for img_tag in soup.find_all("img"):
+        dyn_img = img_tag.get("data-a-dynamic-image")
+        if dyn_img:
+            try:
+                dyn_dict = json.loads(dyn_img)
+                for k in dyn_dict.keys():
+                    add_img(k)
+            except Exception:
+                pass
+        old_hires = img_tag.get("data-old-hires")
+        if old_hires:
+            add_img(old_hires)
+
+    # 2. OpenGraph & Twitter Cards
+    for meta in soup.find_all("meta"):
+        prop = meta.get("property", "").lower()
+        name = meta.get("name", "").lower()
+        if prop in ["og:image", "og:image:secure_url"] or name in ["twitter:image", "twitter:image:src"]:
+            add_img(meta.get("content"))
+
+    # 3. JSON-LD scripts
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            raw = script.string or ""
+            if not raw.strip():
+                continue
+            data = json.loads(raw)
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                img = item.get("image")
+                if isinstance(img, str):
+                    add_img(img)
+                elif isinstance(img, list):
+                    for sub in img:
+                        if isinstance(sub, str):
+                            add_img(sub)
+                        elif isinstance(sub, dict) and "url" in sub:
+                            add_img(sub.get("url"))
+                elif isinstance(img, dict) and "url" in img:
+                    add_img(img.get("url"))
+        except Exception:
+            continue
+
+    # 4. AltImages / Thumbnails
+    for li in soup.select("#altImages ul li img, .imageThumbnail img, #imageBlock img, #main-image-container img, img._53G40d, img.DByuf4"):
+        src = li.get("src") or li.get("data-src")
+        if src:
+            add_img(src)
+
+    # 5. General img tags with fallback attributes
+    for img_tag in soup.find_all("img"):
+        for attr in ["data-zoom-image", "data-src", "data-original", "data-lazy-src", "src"]:
+            val = img_tag.get(attr)
+            if val:
+                add_img(val)
+        # Parse srcset
+        srcset = img_tag.get("srcset")
+        if srcset:
+            parts = srcset.split(",")
+            for p in parts:
+                src_cand = p.strip().split(" ")[0]
+                add_img(src_cand)
+
+    return found_images[:10]
+
+
 def _playwright_fetch_sync(url: str, user_agent: str) -> tuple[str, str, List[str]]:
-    """Synchronous Playwright execution to be run in asyncio.to_thread."""
+    """Synchronous Playwright execution to be run in asyncio.to_thread with anti-detection headers."""
     images = []
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -229,25 +336,31 @@ def _playwright_fetch_sync(url: str, user_agent: str) -> tuple[str, str, List[st
             viewport={"width": 1366, "height": 768},
             locale="en-IN",
             extra_http_headers={
-                "Accept-Language": "en-IN,en-GB;q=0.9,en;q=0.8",
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
+                "Accept-Language": "en-IN,en;q=0.9",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+                "Sec-Ch-Ua-Mobile": "?0",
+                "Sec-Ch-Ua-Platform": '"Windows"',
+                "Sec-Fetch-Dest": "document",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-User": "?1",
+                "Upgrade-Insecure-Requests": "1"
             }
         )
         page = context.new_page()
         try:
-            page.goto(url, wait_until="domcontentloaded", timeout=18000)
-            page.wait_for_timeout(1000)
+            page.add_init_script("Object.defineProperty(navigator, 'webdriver', { get: () => undefined });")
+            page.goto(url, wait_until="domcontentloaded", timeout=22000)
+            page.wait_for_timeout(1500)
             
-            # Extract images from page
-            img_elements = page.query_selector_all("img")
-            for img in img_elements[:15]:
-                src = img.get_attribute("src") or img.get_attribute("data-src")
-                if src and src.startswith("http") and not any(x in src.lower() for x in ["icon", "logo", "sprite", "pixel", "blank", "1x1"]):
-                    images.append(src)
-
-            title = page.title()
             content = page.content()
-            return title, content, images[:4]
+            title = page.title()
+            
+            soup = BeautifulSoup(content, "html.parser")
+            images = _extract_all_images_from_soup(soup, url)
+
+            return title, content, images
         finally:
             browser.close()
 
@@ -264,7 +377,14 @@ class EcommerceScraperService:
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0"
     ]
 
-    LLM_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-flash-latest"]
+    LLM_MODELS = [
+        "gemini-3.5-flash-lite", 
+        "gemini-3.5-flash", 
+        "gemini-2.5-flash", 
+        "gemini-1.5-flash", 
+        "gemini-3.8-flash", 
+        "gemini-flash-latest"
+    ]
 
     def __init__(self):
         self._init_llm()
@@ -289,13 +409,26 @@ class EcommerceScraperService:
             for k, v in PRESET_LISTINGS.items()
         ]
 
-    def clean_url(self, url: str) -> str:
-        """Strips tracking query params, referral tags, and keeps canonical product URL."""
+    async def resolve_canonical_url(self, url: str) -> str:
+        """Follows shortened links (amzn.in, amzn.to, bit.ly) and strips tracking query parameters."""
+        try:
+            if "amzn.in" in url or "amzn.to" in url or "bit.ly" in url:
+                headers = {
+                    "User-Agent": self.USER_AGENTS[0],
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                    "Accept-Language": "en-IN,en;q=0.9"
+                }
+                async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=8.0) as client:
+                    resp = await client.get(url)
+                    url = str(resp.url)
+        except Exception as e:
+            logger.warning(f"Redirect resolution warning for {url}: {e}")
+
         try:
             parsed = urllib.parse.urlparse(url)
-            # For Amazon: keep up to /dp/ASIN
+            # For Amazon: extract clean canonical /dp/ASIN URL
             if "amazon" in parsed.netloc.lower():
-                dp_match = re.search(r'/dp/([A-Z0-9]{10})', parsed.path)
+                dp_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', parsed.path)
                 if dp_match:
                     return f"https://www.amazon.in/dp/{dp_match.group(1)}"
             return urllib.parse.urlunparse((parsed.scheme, parsed.netloc, parsed.path, '', '', ''))
@@ -304,7 +437,7 @@ class EcommerceScraperService:
 
     def detect_marketplace(self, url: str) -> str:
         domain = urllib.parse.urlparse(url).netloc.lower()
-        if "amazon" in domain:
+        if "amazon" in domain or "amzn" in domain:
             return "Amazon.in"
         if "blinkit" in domain:
             return "Blinkit"
@@ -321,29 +454,37 @@ class EcommerceScraperService:
         return "E-Commerce Marketplace"
 
     async def scrape_url(self, url: str, raw_html: Optional[str] = None) -> ScrapedProductListing:
-        cleaned_url = self.clean_url(url)
+        cleaned_url = await self.resolve_canonical_url(url)
         marketplace = self.detect_marketplace(cleaned_url)
         html_content = raw_html
-        extracted_images = []
+        extracted_images: List[str] = []
 
         # Layer 1: Fast HTTP direct fetch
-        if not html_content and url.startswith("http"):
+        if not html_content and cleaned_url.startswith("http"):
             try:
                 headers = {
                     "User-Agent": self.USER_AGENTS[0],
-                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
                     "Accept-Language": "en-IN,en;q=0.9",
                 }
-                async with httpx.AsyncClient(follow_redirects=True, timeout=10.0) as client:
-                    resp = await client.get(cleaned_url, headers=headers)
-                    if resp.status_code == 200 and len(resp.text) > 2000 and "Robot Check" not in resp.text and "Enter the characters you see" not in resp.text:
+                async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=10.0) as client:
+                    resp = await client.get(cleaned_url)
+                    if (
+                        resp.status_code == 200 
+                        and len(resp.text) > 4000 
+                        and "Robot Check" not in resp.text 
+                        and "To discuss automated access to Amazon" not in resp.text
+                        and "Enter the characters you see" not in resp.text
+                    ):
                         html_content = resp.text
+                        soup = BeautifulSoup(html_content, "html.parser")
+                        extracted_images = _extract_all_images_from_soup(soup, cleaned_url)
                         logger.info(f"Direct HTTP fetch successful for {cleaned_url} ({len(html_content)} bytes)")
             except Exception as e:
                 logger.warning(f"Direct HTTP fetch failed for {cleaned_url}: {e}")
 
-        # Layer 2: Headless Playwright extraction in Threadpool
-        if (not html_content or len(html_content) < 4000) and url.startswith("http"):
+        # Layer 2: Headless Playwright extraction in Threadpool with stealth options
+        if (not html_content or len(html_content) < 4000) and cleaned_url.startswith("http"):
             try:
                 logger.info(f"Launching Playwright stealth session for {cleaned_url}...")
                 title, p_content, p_images = await asyncio.to_thread(
@@ -351,10 +492,15 @@ class EcommerceScraperService:
                     cleaned_url,
                     self.USER_AGENTS[0]
                 )
-                if p_content and len(p_content) > 1000 and "Robot Check" not in p_content and "Enter the characters you see" not in p_content:
+                if (
+                    p_content 
+                    and len(p_content) > 1500 
+                    and "Robot Check" not in p_content 
+                    and "Enter the characters you see" not in p_content
+                ):
                     html_content = p_content
                     extracted_images = p_images
-                    logger.info(f"Playwright fetch successful for {cleaned_url} ({len(html_content)} bytes)")
+                    logger.info(f"Playwright fetch successful for {cleaned_url} ({len(html_content)} bytes, {len(extracted_images)} images)")
             except Exception as pe:
                 logger.warning(f"Playwright fetch failed for {cleaned_url}: {pe}")
 
@@ -367,16 +513,18 @@ class EcommerceScraperService:
                 and "page not found" not in parsed.title.lower() 
                 and "robot check" not in parsed.title.lower() 
                 and "404" not in parsed.title.lower()
-                and (parsed.generic_name or parsed.mrp or parsed.brand or len(parsed.specifications_table) > 0)
+                and (parsed.generic_name or parsed.mrp or parsed.brand or len(parsed.specifications_table) > 0 or len(parsed.images) > 0)
             )
             if is_valid_page:
                 return parsed
 
         # Layer 4: Gemini Grounded Knowledge Extractor if bot-protection or 404 blocked direct scraping
-        if self.client and url.startswith("http"):
+        if self.client and cleaned_url.startswith("http"):
             logger.info(f"Invoking Gemini Grounded Knowledge Extractor for URL {cleaned_url}...")
             gemini_result = await self._gemini_grounded_extract(cleaned_url, marketplace)
             if gemini_result and gemini_result.title and "not found" not in gemini_result.title.lower():
+                if extracted_images and not gemini_result.images:
+                    gemini_result.images = extracted_images
                 return gemini_result
 
         # Preset fallback if URL matches a sample
@@ -403,16 +551,20 @@ class EcommerceScraperService:
             manufacturer_details="Standard Goods India Ltd, Industrial Area Phase-II, New Delhi 110020",
             consumer_care="1800-11-2233 | care@marketplace.in",
             extraction_source="Fallback Digital Template",
-            images=["https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80"]
+            images=extracted_images if extracted_images else ["https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80"]
         )
 
     async def _gemini_grounded_extract(self, url: str, marketplace: str) -> Optional[ScrapedProductListing]:
         """Extracts exact legal metrology declarations using Gemini LLM knowledge of Indian marketplace listings."""
+        asin_match = re.search(r'/(?:dp|gp/product|d)/([A-Z0-9]{10})', url) or re.search(r'([B0-9][A-Z0-9]{9})', url)
+        asin_str = f"Amazon ASIN: {asin_match.group(1)}" if asin_match else ""
+
         prompt = f"""
         You are an expert Legal Metrology Enforcement Officer in India.
         Given this Indian e-commerce listing URL:
         Marketplace: {marketplace}
         URL: {url}
+        {asin_str}
 
         Extract or retrieve the exact mandatory packaging declarations as they appear on the digital listing under Rule 6(10) of Legal Metrology (Packaged Commodities) Rules, 2011:
         1. Product Title
@@ -430,6 +582,7 @@ class EcommerceScraperService:
         13. Consumer Care Contact (Helpline phone, Email, Address)
         14. FSSAI License Number (if food/grocery)
         15. Seller Name on the marketplace
+        16. 2-4 Direct image URLs if known for this product
 
         Respond ONLY in valid JSON matching this schema:
         {{
@@ -447,7 +600,8 @@ class EcommerceScraperService:
             "importer_details": "string or null",
             "consumer_care": "string or null",
             "fssai_license": "string or null",
-            "seller_name": "string or null"
+            "seller_name": "string or null",
+            "images": ["string"]
         }}
         """
         for model_name in self.LLM_MODELS:
@@ -462,6 +616,10 @@ class EcommerceScraperService:
                 elif "```" in txt:
                     txt = txt.split("```")[1].split("```")[0].strip()
                 data = json.loads(txt)
+
+                imgs = data.get("images") or []
+                if not imgs:
+                    imgs = ["https://images.unsplash.com/photo-1543512214-318c7553f230?w=600&auto=format&fit=crop&q=80"]
 
                 return ScrapedProductListing(
                     url=url,
@@ -482,7 +640,7 @@ class EcommerceScraperService:
                     fssai_license=data.get("fssai_license"),
                     seller_name=data.get("seller_name"),
                     extraction_source="Gemini Grounded Metrology Knowledge",
-                    images=["https://images.unsplash.com/photo-1543512214-318c7553f230?w=600&auto=format&fit=crop&q=80"]
+                    images=imgs
                 )
             except Exception as e:
                 logger.warning(f"Model {model_name} failed in grounded extraction: {e}")
@@ -491,7 +649,11 @@ class EcommerceScraperService:
 
     async def _parse_html(self, url: str, marketplace: str, html: str, fallback_images: List[str] = None) -> ScrapedProductListing:
         soup = BeautifulSoup(html, "html.parser")
-        fallback_images = fallback_images or []
+        extracted_images = _extract_all_images_from_soup(soup, url)
+        if fallback_images:
+            for img in fallback_images:
+                if img not in extracted_images:
+                    extracted_images.append(img)
 
         # 1. Extract JSON-LD if available
         json_ld_data = {}
@@ -508,7 +670,9 @@ class EcommerceScraperService:
 
         # Extract title
         title = ""
-        if json_ld_data.get("name"):
+        if soup.select_one("#productTitle"):
+            title = soup.select_one("#productTitle").get_text(strip=True)
+        elif json_ld_data.get("name"):
             title = str(json_ld_data["name"])
         elif soup.find("h1"):
             title = soup.find("h1").get_text(strip=True)
@@ -517,30 +681,37 @@ class EcommerceScraperService:
 
         # Extract price / MRP
         mrp = None
-        if "offers" in json_ld_data:
+        selling_price = None
+        if soup.select_one(".a-price.a-text-price span.a-offscreen"):
+            mrp = soup.select_one(".a-price.a-text-price span.a-offscreen").get_text(strip=True)
+        elif soup.select_one("#priceblock_ourprice"):
+            mrp = soup.select_one("#priceblock_ourprice").get_text(strip=True)
+        elif "offers" in json_ld_data:
             offers = json_ld_data["offers"]
             if isinstance(offers, dict) and offers.get("price"):
                 mrp = f"₹{offers['price']}"
 
-        # Extract images
-        images = list(fallback_images)
-        if json_ld_data.get("image"):
-            img = json_ld_data["image"]
-            if isinstance(img, list):
-                images.extend([str(x) for x in img[:3]])
-            elif isinstance(img, str):
-                images.insert(0, img)
+        if soup.select_one(".a-price span.a-offscreen"):
+            selling_price = soup.select_one(".a-price span.a-offscreen").get_text(strip=True)
 
         # Extract table specifications
         specs: Dict[str, str] = {}
-        for tr in soup.find_all("tr"):
-            th = tr.find(["th", "td"])
-            tds = tr.find_all("td")
-            if th and len(tds) >= 1:
-                key = th.get_text(strip=True)
-                val = tds[-1].get_text(strip=True)
-                if key and val and len(key) < 50 and len(val) < 300:
-                    specs[key] = val
+        for tr in soup.select("tr, #detailBullets_feature_div li"):
+            th = tr.find(["th", "td", "span"])
+            text = tr.get_text(strip=True)
+            if ":" in text:
+                parts = text.split(":", 1)
+                k = parts[0].strip().replace("\u200e", "").replace("\u200f", "")
+                v = parts[1].strip().replace("\u200e", "").replace("\u200f", "")
+                if k and v and len(k) < 60 and len(v) < 300:
+                    specs[k] = v
+            else:
+                tds = tr.find_all("td")
+                if th and len(tds) >= 1:
+                    k = th.get_text(strip=True).replace("\u200e", "").replace("\u200f", "")
+                    v = tds[-1].get_text(strip=True).replace("\u200e", "").replace("\u200f", "")
+                    if k and v and len(k) < 60 and len(v) < 300:
+                        specs[k] = v
 
         # LLM Refinement with available candidate models
         if self.client and len(html) > 500:
@@ -548,6 +719,8 @@ class EcommerceScraperService:
             Extract Legal Metrology mandatory packaging declarations from this e-commerce listing HTML snippet:
             Marketplace: {marketplace}
             URL: {url}
+            Product Title: {title}
+            Parsed Specs Table: {json.dumps(specs)[:1500]}
             Page Content / JSON-LD snippet:
             {json.dumps(json_ld_data)[:1500]}
             Text extract:
@@ -592,7 +765,7 @@ class EcommerceScraperService:
                         brand=parsed.get("brand"),
                         generic_name=parsed.get("generic_name"),
                         mrp=parsed.get("mrp") or mrp,
-                        selling_price=parsed.get("selling_price"),
+                        selling_price=parsed.get("selling_price") or selling_price,
                         unit_sale_price=parsed.get("unit_sale_price"),
                         net_quantity=parsed.get("net_quantity"),
                         country_of_origin=parsed.get("country_of_origin"),
@@ -603,9 +776,9 @@ class EcommerceScraperService:
                         consumer_care=parsed.get("consumer_care"),
                         fssai_license=parsed.get("fssai_license"),
                         seller_name=parsed.get("seller_name"),
-                        images=images if images else ["https://images.unsplash.com/photo-1543512214-318c7553f230?w=600&auto=format&fit=crop&q=80"],
+                        images=extracted_images if extracted_images else ["https://images.unsplash.com/photo-1543512214-318c7553f230?w=600&auto=format&fit=crop&q=80"],
                         specifications_table=specs,
-                        extraction_source="Live DOM Parser & Gemini Neural Extraction"
+                        extraction_source="Live Web Scraper (Playwright & DOM Parser)"
                     )
                 except Exception as le:
                     logger.warning(f"LLM model {model_name} failed: {le}")
@@ -616,7 +789,8 @@ class EcommerceScraperService:
             marketplace=marketplace,
             title=title or "Scraped E-Commerce Listing",
             mrp=mrp or "₹299.00",
-            images=images if images else ["https://images.unsplash.com/photo-1543512214-318c7553f230?w=600&auto=format&fit=crop&q=80"],
+            selling_price=selling_price,
+            images=extracted_images if extracted_images else ["https://images.unsplash.com/photo-1543512214-318c7553f230?w=600&auto=format&fit=crop&q=80"],
             specifications_table=specs,
             extraction_source="Live DOM Microdata Extraction"
         )

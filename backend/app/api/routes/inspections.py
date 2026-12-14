@@ -50,6 +50,13 @@ async def upload_inspection_images(
     # 1. Validation
     if not files:
         raise PackWiseException(message="No files uploaded.", code="INVALID_UPLOAD", status_code=400)
+
+    if len(files) > 5:
+        raise PackWiseException(
+            message=f"Too many images uploaded ({len(files)}). Maximum allowed is 5 images per inspection.",
+            code="MAX_IMAGES_EXCEEDED",
+            status_code=400
+        )
         
     for file in files:
         if file.content_type not in ALLOWED_MIME_TYPES:

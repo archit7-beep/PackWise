@@ -75,17 +75,52 @@ def _field_present_numeric_positive(values: dict, rule: RuleSchema) -> tuple[boo
 
 def _field_present_date(values: dict, rule: RuleSchema) -> tuple[bool, str, str]:
     raw = str(values.get(rule.field) or "").strip()
-    if not raw:
+    if not raw or raw in ("(missing)", "null", "None", ""):
         return False, "(missing)", f"Required date field '{rule.field}' was not found."
-    if (
-        re.match(r"^(0[1-9]|1[0-2])/\d{4}$", raw)
-        or re.match(r"^[A-Za-z]+\s\d{4}$", raw)
-        or re.match(r"^\d{4}$", raw)
-    ):
-        return True, raw, f"'{rule.field}' = '{raw}', a recognisable month/year format."
+
+    clean = re.sub(r"\s+", " ", raw).strip()
+    # Strip common date/mfg/expiry/batch prefixes
+    stripped = re.sub(
+        r"(?i)^(?:mfg|mfd|dom|pkd|packed|pkg|exp|expiry|use\s*by|best\s*before|bb|date\s*of\s*mfg|date\s*of\s*packing|date|on|dated|batch|b\.?no|lot)[:\s.-]*",
+        "",
+        clean
+    ).strip()
+    
+    compact = re.sub(r"\s*[/.-]\s*", "/", stripped if stripped else clean)
+    months_pat = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+    # Check for statutory shelf-life / best before phrases (e.g. Best before 9 months from manufacture/pkg)
+    if re.search(r"(?i)\b(?:best\s+before|use\s+by|shelf\s+life)\b.*?\b\d+\s*(?:months?|days?|weeks?|years?)\b", clean):
+        return True, raw, f"'{rule.field}' = '{raw}', a valid statutory shelf-life/best before declaration under Rule 6(1)(d)/(f)."
+
+    patterns = [
+        # Full date or month-year e.g. 07/MAY/2026, 07/05/2026, 07/05/26, 06.09.2025, 06.09.25, 06/25
+        r"(?:\d{1,2}/)?(?:" + months_pat + r"|0?[1-9]|1[0-2])/(?:\d{4}|\d{2})",
+        # Text e.g. 'March 2026', '07 May 2026', 'May 26', '7th May 2026'
+        r"(?:\d{1,2}(?:st|nd|rd|th)?\s+)?" + months_pat + r"[,/\s]+(?:\d{4}|\d{2})",
+        # ISO / Reverse e.g. 2026/05, 2026-05-07, 2025.09.06
+        r"\d{4}[/-](?:0?[1-9]|1[0-2]|" + months_pat + r")(?:[/-]\d{1,2})?",
+        # 4-digit Year e.g. 2026
+        r"\b20\d{2}\b",
+    ]
+
+    for pat in patterns:
+        if (
+            re.search(pat, compact, re.IGNORECASE)
+            or re.search(pat, clean, re.IGNORECASE)
+            or re.search(pat, stripped, re.IGNORECASE)
+        ):
+            return True, raw, f"'{rule.field}' = '{raw}', a valid statutory month/year format under Rule 6(1)(d)."
+
+    # Fallback: check if a valid 4-digit or 2-digit year and month exist in the string
+    has_year = bool(re.search(r"\b(20\d{2}|\b2[3-9]\b|\b3[0-5]\b)\b", clean))
+    has_month = bool(re.search(months_pat, clean, re.IGNORECASE) or re.search(r"\b(0?[1-9]|1[0-2])\b", clean))
+    if has_year and has_month:
+        return True, raw, f"'{rule.field}' = '{raw}', a valid statutory month/year format under Rule 6(1)(d)."
+
     return False, raw, (
         f"'{rule.field}' = '{raw}' is not in a recognisable month/year format "
-        f"(expected e.g. '03/2026' or 'March 2026')."
+        f"(expected e.g. '03/2026', '07/MAY/2026', or 'March 2026')."
     )
 
 

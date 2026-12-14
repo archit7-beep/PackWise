@@ -1,3 +1,4 @@
+import os
 import time
 import uuid
 
@@ -45,10 +46,28 @@ class PipelineService:
                 if not raw_image_paths:
                     logger.warning(f"Inspection {inspection_id} has no images.")
 
+                def _resolve_path(p: str) -> str:
+                    if not p.startswith("http://") and not p.startswith("https://"):
+                        return p
+                    # Check local cache
+                    fname = p.split("/")[-1]
+                    local_f = os.path.join("uploads", fname)
+                    if os.path.exists(local_f):
+                        return local_f
+                    try:
+                        import urllib.request
+                        os.makedirs("uploads", exist_ok=True)
+                        urllib.request.urlretrieve(p, local_f)
+                        return local_f
+                    except Exception as e:
+                        logger.warning(f"Failed to fetch remote image {p}: {e}")
+                        return p
+
                 # Expand multi-product images if group photo / multiple products detected
                 image_paths = []
                 for img_p in raw_image_paths:
-                    crops = object_detection_service.detect_and_crop(img_p)
+                    resolved = _resolve_path(img_p)
+                    crops = object_detection_service.detect_and_crop(resolved)
                     image_paths.extend(crops)
 
                 # ── 2. Parallel Extraction: OCR/NLP vs VLM ─────────────────────────
@@ -114,6 +133,25 @@ class PipelineService:
                 # ── 3. Reconcile Parallel Outputs ──────────────────────────────────
                 verified_data, field_sources = llm_verification_service._merge_nlp_with_llm(nlp_data, vlm_data)
                 
+                # Fast CV pre-screening (<5ms) for glare and document classification
+                try:
+                    import cv2
+                    first_img_path = image_paths[0] if image_paths else None
+                    if first_img_path and os.path.exists(first_img_path):
+                        img_cv = cv2.imread(first_img_path)
+                        if img_cv is not None:
+                            from app.services.image_preprocessor import classify_image_domain
+                            domain_info = classify_image_domain(img_cv)
+                            verified_data.glare_ratio = domain_info.get("glare_ratio")
+                            verified_data.lighting_quality = domain_info.get("lighting_quality")
+                            if domain_info.get("is_flat_document") and (verified_data.is_packaged_commodity is not True or vlm_data.is_packaged_commodity is False):
+                                verified_data.is_packaged_commodity = False
+                                if not verified_data.commodity_classification or verified_data.commodity_classification == "FMCG_PACKAGE":
+                                    verified_data.commodity_classification = "DOCUMENT_OR_CIRCULAR"
+                                    verified_data.classification_reason = "Flat A4 paper document or circular detected via optical analysis."
+                except Exception as ex:
+                    logger.debug(f"Fast CV pre-screen skipped: {ex}")
+
                 # Log field sources
                 m = verified_data.metrology
                 def _get_val(obs):

@@ -64,25 +64,46 @@ def file_to_data_uri_and_hash(file_path_str: str) -> tuple[str, str]:
     Reads an image file from disk, calculates its SHA-256 integrity hash,
     and converts it to a base64 data URI for embedding in the PDF.
     """
-    # Resolve file path
-    path = Path(file_path_str)
-    if not path.is_absolute():
-        # Check relative to backend root or uploads dir
-        backend_root = BASE_DIR.parent
-        possible_paths = [
-            backend_root / file_path_str,
-            BASE_DIR / file_path_str,
-            Path(file_path_str)
-        ]
-        resolved = None
-        for p in possible_paths:
-            if p.exists() and p.is_file():
-                resolved = p
-                break
-        if resolved:
-            path = resolved
+    # Handle remote HTTP/HTTPS Supabase URLs
+    if file_path_str.startswith("http://") or file_path_str.startswith("https://"):
+        fname = file_path_str.split("/")[-1]
+        local_candidate = BASE_DIR.parent / "uploads" / fname
+        if local_candidate.exists() and local_candidate.is_file():
+            path = local_candidate
         else:
-            return "", "0000000000000000"
+            try:
+                import urllib.request
+                req = urllib.request.Request(file_path_str, headers={"User-Agent": "PackWise-Report/1.0"})
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    file_bytes = response.read()
+                    sha256 = hashlib.sha256(file_bytes).hexdigest()
+                    ext = os.path.splitext(fname)[1].lower()
+                    mime = "image/png" if ext == ".png" else "image/webp" if ext == ".webp" else "image/jpeg"
+                    b64 = base64.b64encode(file_bytes).decode("utf-8")
+                    return f"data:{mime};base64,{b64}", sha256
+            except Exception as e:
+                logger.warning(f"Could not fetch remote image {file_path_str} for PDF: {e}")
+                return "", "0000000000000000"
+    else:
+        # Resolve file path
+        path = Path(file_path_str)
+        if not path.is_absolute():
+            # Check relative to backend root or uploads dir
+            backend_root = BASE_DIR.parent
+            possible_paths = [
+                backend_root / file_path_str,
+                BASE_DIR / file_path_str,
+                Path(file_path_str)
+            ]
+            resolved = None
+            for p in possible_paths:
+                if p.exists() and p.is_file():
+                    resolved = p
+                    break
+            if resolved:
+                path = resolved
+            else:
+                return "", "0000000000000000"
 
     try:
         file_bytes = path.read_bytes()

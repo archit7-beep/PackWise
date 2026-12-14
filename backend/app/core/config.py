@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     TEST_DATABASE_URL: str = ""
     TESTING: bool = False
     
+    # Supabase Cloud Storage
+    SUPABASE_URL: str = ""
+    SUPABASE_KEY: str = ""
+    SUPABASE_BUCKET: str = "imgs"
+    
     # External AI & Scraper APIs
     GEMINI_API_KEY: str = ""
     GROQ_API_KEY: str = ""

@@ -86,14 +86,28 @@ def _map_to_engine_fields(data: ExtractedProductData) -> dict:
     # Use the first one that exists to pull confidence/bbox
     mfr_obs = m.manufacturer_details or m.packer_details or m.importer_details
 
+    # Date fallback: Check mfg_date, packing_date, import_date, or statutory expiry/best_before
+    mfg_obs = m.mfg_date or m.packing_date or m.import_date or getattr(m, 'expiry_date', None) or m.best_before
+    mfg_str = (
+        _get_val(m.mfg_date)
+        or _get_val(m.packing_date)
+        or _get_val(m.import_date)
+        or _get_val(getattr(m, 'expiry_date', None))
+        or _get_val(m.best_before)
+        or ""
+    )
+
+    expiry_obs = getattr(m, 'expiry_date', None) or m.best_before
+    expiry_str = _get_val(getattr(m, 'expiry_date', None)) or _get_val(m.best_before) or ""
+
     fields = {
         "manufacturer_name_address": f(mfr_obs, custom_val=mfr_str),
         "generic_name": f(m.generic_name_of_commodity),
         "net_quantity": f(m.net_quantity, custom_val=qty_val),
         "net_quantity_unit": f(m.net_quantity, custom_val=qty_unit),
         "mrp": f(m.mrp),
-        "mfg_month_year": f(m.mfg_date, custom_val=_normalise_date(_get_val(m.mfg_date))),
-        "best_before": f(m.best_before),
+        "mfg_month_year": f(mfg_obs, custom_val=_normalise_date(mfg_str)),
+        "best_before": f(expiry_obs, custom_val=expiry_str),
         "consumer_care": f(m.consumer_care_contact),
         "country_of_origin": f(m.country_of_origin),
     }
@@ -157,6 +171,57 @@ def _passed_to_dict(v) -> dict:
 class ComplianceService:
     async def evaluate_rules(self, extracted_data: ExtractedProductData) -> dict[str, Any]:
         logger.info("Running Compliance Subsystem (LMPC rules engine).")
+
+        if getattr(extracted_data, "is_packaged_commodity", True) is False:
+            cat_desc = getattr(extracted_data, "commodity_classification", None) or "DOCUMENT_OR_NON_PRODUCT"
+            reason = getattr(extracted_data, "classification_reason", None) or "Uploaded scan detected as an A4 document, circular, poster, or non-packaged commodity."
+            logger.info(f"Non-packaged commodity scan detected: {cat_desc} ({reason})")
+            return {
+                "verdict": "non_compliant",
+                "status": "non_commodity",
+                "score": 0,
+                "as_on_date": None,
+                "total_penalty_exposure_inr": 0,
+                "rule_pack_version": "v2-2026.09-api",
+                "evaluated_rules": ["LMPC-SCOPE-NON-COMMODITY"],
+                "passed_rules": [],
+                "passed_checks": [],
+                "violations": [
+                    {
+                        "rule_id": "LMPC-SCOPE-NON-COMMODITY",
+                        "rule_name": "Pre-Packaged Commodity Scope Check",
+                        "severity": "critical",
+                        "message": f"Detected as {cat_desc.replace('_', ' ').title()} ({reason}). Legal Metrology Act & Rule 6(1) declarations apply exclusively to physical pre-packaged consumer goods.",
+                        "field": "commodity_type",
+                        "detected_value": cat_desc,
+                        "expected_requirement": "Section 2(l), Legal Metrology Act, 2009 (Pre-Packaged Commodity Definition)",
+                        "evidence": {
+                            "suggested_fix": "Please scan a physical packaged product (food packet, bottle, carton, FMCG packaging) with statutory labelling.",
+                            "penalty_exposure": None,
+                            "confidence": 0.95,
+                        },
+                    }
+                ],
+                "needs_review": [],
+                "needs_review_checks": [],
+                "exempted": [],
+                "exempted_checks": [],
+                "not_applicable_checks": [],
+                "indeterminate_checks": [],
+                "evidence_insufficient_checks": [],
+                "is_packaged_commodity": False,
+                "commodity_classification": cat_desc,
+                "classification_reason": reason,
+                "full_audit_trail": [
+                    {
+                        "finding_id": "LMPC-SCOPE-FILTER@1.0.0",
+                        "legal_provision": "Section 2(l), Legal Metrology Act, 2009",
+                        "outcome": "fail",
+                        "reasoning": f"Item classified as {cat_desc}: {reason}. Rule 6(1) statutory packaging declarations do not apply to non-commodities.",
+                        "evaluated_as_of_date": "2026-10-02"
+                    }
+                ],
+            }
 
         fields = _map_to_engine_fields(extracted_data)
         product = _map_product_context(extracted_data)

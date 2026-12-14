@@ -36,6 +36,22 @@ class LLMProductFieldExtraction(BaseModel):
     website: str | None = Field(default=None, description="Official website URL (e.g. 'www.example.com').")
     registered_address: str | None = Field(default=None, description="Registered office address if distinct.")
     fssai_license_number: str | None = Field(default=None, description="14-digit FSSAI license number (e.g. '10019011000123').")
+    is_packaged_commodity: bool = Field(
+        default=True,
+        description="CRITICAL: Set to True ONLY if the image displays a physical consumer pre-packaged commodity / FMCG item (e.g. food box, snack pouch, bottle, cosmetics tube, soap carton, packaged goods). Set to False if the image is an A4 paper letter, college/office circular, printed document, flyer/recruitment poster, resume, computer screenshot, vehicle, animal, person, landscape, or other non-packaged item."
+    )
+    commodity_classification: str = Field(
+        default="FMCG_PACKAGE",
+        description="One of: 'FMCG_PACKAGE' (physical pre-packaged goods), 'DOCUMENT_OR_CIRCULAR' (A4 paper notice, official circular, office document), 'POSTER_OR_FLYER' (event poster, recruitment flyer, graphic), 'NON_COMMODITY' (any other non-packaged item)."
+    )
+    classification_reason: str | None = Field(
+        default=None,
+        description="Brief 1-sentence explanation of why this image is or is not an FMCG pre-packaged commodity."
+    )
+    glare_detected: bool = Field(
+        default=False,
+        description="True if harsh lighting glare or reflection significantly obstructs readable text on any panel."
+    )
     image_panels: list[str] = Field(
         default=[],
         description="Physical packaging face classification for each input image in order. Options for each image: 'Primary Display Panel (Front)', 'Statutory Information & Batch Panel', 'Side Panel (Nutrition & Ingredients)', 'Top / Lid Panel', 'Bottom / Base Panel', 'Composite / Overview'."
@@ -102,6 +118,11 @@ class LLMVerificationService:
                 metrology=result_metrology,
                 nutrition=llm_data.nutrition if llm_data.nutrition else nlp_data.nutrition,
                 packaging=merged_packaging,
+                is_packaged_commodity=llm_data.is_packaged_commodity,
+                commodity_classification=llm_data.commodity_classification,
+                classification_reason=llm_data.classification_reason,
+                glare_ratio=llm_data.glare_ratio,
+                lighting_quality=llm_data.lighting_quality,
                 confidence_score=llm_data.confidence_score or 0.95,
                 raw_ocr_length=nlp_data.raw_ocr_length,
                 extracted_fields_count=extracted_count,
@@ -129,7 +150,12 @@ class LLMVerificationService:
                 metrology=result_metrology,
                 nutrition=nlp_data.nutrition,
                 packaging=nlp_data.packaging,
-                confidence_score=nlp_data.confidence_score or 0.5,
+                is_packaged_commodity=nlp_data.is_packaged_commodity,
+                commodity_classification=nlp_data.commodity_classification,
+                classification_reason=nlp_data.classification_reason,
+                glare_ratio=nlp_data.glare_ratio,
+                lighting_quality=nlp_data.lighting_quality,
+                confidence_score=nlp_data.confidence_score,
                 raw_ocr_length=nlp_data.raw_ocr_length,
                 extracted_fields_count=nlp_data.extracted_fields_count,
                 total_supported_fields=nlp_data.total_supported_fields,
@@ -300,10 +326,17 @@ class LLMVerificationService:
                 fssai_license_number=_to_obs("fssai_license_number", extracted_fields.fssai_license_number)
             )
 
+            is_pkg = extracted_fields.is_packaged_commodity if extracted_fields.is_packaged_commodity is not None else True
+            comm_class = extracted_fields.commodity_classification or ("FMCG_PACKAGE" if is_pkg else "DOCUMENT_OR_NON_PRODUCT")
+            class_reason = extracted_fields.classification_reason
+
             llm_extracted = ExtractedProductData(
                 metrology=m,
                 nutrition=None,
                 packaging=pkg,
+                is_packaged_commodity=is_pkg,
+                commodity_classification=comm_class,
+                classification_reason=class_reason,
                 confidence_score=0.95,
                 raw_ocr_length=nlp_data.raw_ocr_length,
                 extracted_fields_count=len([f for f in m.model_dump().values() if f is not None]),

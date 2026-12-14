@@ -174,7 +174,7 @@ def _parse_fragmented_mrp(multi_variant_results: list[str]) -> str | None:
 
 
 class OCRService:
-    def _run_ocr_on_image(self, image_path: str, min_confidence: float = 0.5) -> list[dict[str, Any]]:
+    def _run_ocr_on_image(self, image_path: str, min_confidence: float = 0.5, max_width: int = 800) -> list[dict[str, Any]]:
         """
         Synchronous OCR execution for a single image with auto-deskewing.
         PaddleOCR 3.7 (PaddleX) only detects text when given a file path;
@@ -189,11 +189,9 @@ class OCRService:
 
         try:
             start_pre = time.time()
-            img_bgr = preprocess_image(image_path, auto_deskew=True)
-            logger.info(f"[TIMING] preprocess_image took {time.time() - start_pre:.2f} seconds")
+            img_bgr = preprocess_image(image_path, auto_deskew=True, max_width=max_width)
+            logger.info(f"[TIMING] preprocess_image (max_width={max_width}) took {time.time() - start_pre:.2f} seconds")
 
-            # The image is already capped at 1200px width by image_preprocessor.py
-            # Do NOT downscale it further to 640px, otherwise tiny text (MRP/Expiry) becomes completely illegible.
             H, W = img_bgr.shape[:2]
             scale = 1.0
             downscaled_img = img_bgr
@@ -412,14 +410,20 @@ class OCRService:
         if not image_paths:
             return {"full_text": "", "regions": []}
 
+        # Enforce maximum 5 images
+        if len(image_paths) > 5:
+            logger.warning(f"Batch contains {len(image_paths)} images, capping to maximum of 5 images.")
+            image_paths = image_paths[:5]
+
+        target_width = 800
+        logger.info(f"Processing {len(image_paths)} images for OCR with max_width={target_width}px")
+
         all_regions: list[dict[str, Any]] = []
 
-        async def _process_path(p: str):
-            logger.info(f"Running OCR on image: {p}")
-            return await run_in_threadpool(self._run_ocr_on_image, p)
-
-        results = await asyncio.gather(*[_process_path(path) for path in image_paths])
-        for image_regions in results:
+        # Process sequentially in threadpool to guarantee zero OpenMP/C++ memory collisions
+        for path in image_paths:
+            logger.info(f"Running OCR on image: {path} (max_width={target_width})")
+            image_regions = await run_in_threadpool(self._run_ocr_on_image, path, 0.5, target_width)
             all_regions.extend(image_regions)
 
         full_text = "\n".join(r["text"] for r in all_regions)
