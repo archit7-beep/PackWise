@@ -1,27 +1,35 @@
-# Dependencies
+# ==============================================================================
+# PackWise / Niyamak Monorepo .gitignore
+# ==============================================================================
+
+# --- Environment & Secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+task_def.json
+
+# --- Node / Next.js (Frontend) ---
 node_modules/
 .pnp
 .pnp.js
-
-# Next.js build output
 .next/
 out/
 build/
 dist/
-
-# Environment Variables
-.env
-.env*.local
-
-# Logs
+tsconfig.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
-*.log
 
-# Python / Backend
-.venv
+# --- Local / Duplicate Deploy Directories ---
+out2/
+frontend_apk/
+Clean_Packwise/
+
+# --- Python / FastAPI (Backend) ---
+.venv/
 venv/
 ENV/
 env.bak/
@@ -33,17 +41,6 @@ __pycache__/
 .Python
 *.egg-info/
 *.eggs/
-
-# IDE & OS
-.DS_Store
-*.pem
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Pytest / Coverage
 .pytest_cache/
 .tox/
 .coverage
@@ -51,32 +48,52 @@ __pycache__/
 .cache
 nosetests.xml
 coverage.xml
-
-# Temporary / Agent / Audit Files
-scratch/
-brain/
-audit.py
-
-# Heavy binaries and temporary test artifacts
+*.db
+*.sqlite*
 backend/uploads/
-*.pdf
-*.zip
-*.exe
-*.jar
-*.pt
-decompiled_apk/
-build-tools/
-Clean_Packwise/
-frontend_apk/
+uploads/
+backend/data/raw/
+data/raw/
+
+# --- Android / Gradle (Niyamak App) ---
+*.apk
+*.aab
+*.ap_
+*.dex
 android/.gradle/
 android/build/
 android/app/build/
-videos  Eample/
-video/
+android/.kotlin/
+android/.idea/
+android/local.properties
+local.properties
+android/gradle/gradle-daemon-jvm.properties
+build-tools/
+decompiled_apk/
+
+# --- Large Models, Binaries & Generated Artifacts ---
+*.pt
+*.onnx
+*.exe
+*.jar
+*.zip
+*.pdf
+*.log
+
+# --- IDE, OS & Temporary Files ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+scratch/
+brain/
+inspections_dump.json
 tree.txt
 tree_utf8.txt
 Future Dev.txt
 prompt.txt
-local.properties
-android/local.properties
-android/gradle/gradle-daemon-jvm.properties
+video/
+videos  Eample/

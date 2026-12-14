@@ -1,4 +1,0 @@
-/api/v1/*   https://api.packwise.dpdns.org/api/v1/:splat  200!
-/health     https://api.packwise.dpdns.org/health         200!
-/uploads/*  https://api.packwise.dpdns.org/uploads/:splat 200!
-/*          /index.html                                   200
