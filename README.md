@@ -105,15 +105,15 @@ Prebuilt field APKs are distributed via GitHub Releases rather than tracked insi
 
 ```mermaid
 flowchart LR
-    U[Android / Web Upload] --> Q[OpenCV Blur and Size Gate]
-    Q --> Y[YOLOv8n Crop]
-    Y --> OCR[PaddleOCR + Regex NLP]
-    Y --> VLM[Gemini VLM + Panel Tagging]
-    OCR --> REC[Observation Reconciliation]
+    U["Android and Web Upload"] --> Q["OpenCV Blur and Size Gate"]
+    Q --> Y["YOLOv8n Crop"]
+    Y --> OCR["PaddleOCR and Regex NLP"]
+    Y --> VLM["Gemini VLM and Panel Tagging"]
+    OCR --> REC["Observation Reconciliation"]
     VLM --> REC
-    REC --> ENG[YAML LMPC Rule Engine]
-    ENG --> DB[(PostgreSQL + Supabase)]
-    ENG --> PDF[Officer Review and PDF Notice]
+    REC --> ENG["YAML LMPC Rule Engine"]
+    ENG --> DB[("PostgreSQL and Supabase")]
+    ENG --> PDF["Officer Review and PDF Notice"]
 ```
 
 1. **Upload & pre-flight gate:** Images (JPEG, PNG, WebP, AVIF up to 10 MB each) pass OpenCV blur and exposure validation before being stored in Supabase Storage and queued for background processing.
