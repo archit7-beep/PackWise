@@ -28,9 +28,40 @@ fun ReviewAndSubmitScreen(
     onFinalize: (String) -> Unit = {},
     onViewFindings: (String) -> Unit = {},
 ) {
-    var isHumanOverride by remember { mutableStateOf(false) }
-    var finalDecision by remember { mutableStateOf(ComplianceOutcome.POTENTIAL_NON_COMPLIANCE) } // Assume AI found a violation
-    var justificationNotes by remember { mutableStateOf("") }
+    val cachedDto = remember(inspectionId) { com.packwise.app.data.InspectionRepository.getCachedInspection(inspectionId) }
+    var liveDto by remember { mutableStateOf(cachedDto) }
+
+    LaunchedEffect(inspectionId) {
+        if (liveDto == null && inspectionId.isNotBlank()) {
+            val res = com.packwise.app.data.InspectionRepository.fetchInspectionById(inspectionId)
+            if (res.isSuccess) {
+                liveDto = res.getOrNull()
+            }
+        }
+    }
+
+    val dto = liveDto ?: cachedDto
+    val metrology = dto?.productData?.metrology ?: emptyMap()
+    val comp = dto?.complianceResult
+
+    val productName = (metrology["generic_name_of_commodity"] as? Map<*, *>)?.get("value")?.toString()
+        ?: metrology["generic_name_of_commodity"]?.toString() ?: "FMCG Commodity"
+    val brandName = (metrology["brand_name"] as? Map<*, *>)?.get("value")?.toString()
+        ?: metrology["brand_name"]?.toString() ?: "Pre-Packaged Good"
+
+    val passedCount = comp?.passedChecks?.size ?: 0
+    val violationsCount = comp?.violations?.size ?: 0
+    val reviewCount = comp?.needsReviewChecks?.size ?: 0
+    val totalRules = passedCount + violationsCount + reviewCount.let { if (it == 0) 11 else it }
+
+    val defaultOutcome = if (comp?.verdict == "compliant") ComplianceOutcome.NO_POTENTIAL_VIOLATIONS else ComplianceOutcome.POTENTIAL_NON_COMPLIANCE
+
+    val savedOverride = remember(inspectionId) { com.packwise.app.data.InspectionRepository.getHumanOverride(inspectionId) }
+    var isHumanOverride by remember { mutableStateOf(savedOverride?.isOverride ?: false) }
+    var finalDecision by remember(defaultOutcome, savedOverride) { 
+        mutableStateOf(savedOverride?.finalDecision ?: defaultOutcome) 
+    }
+    var justificationNotes by remember { mutableStateOf(savedOverride?.justificationNotes ?: "") }
     
     val paleAmber = Color(0xFFFFFBEB)
     val amberBorder = Color(0xFFFCD34D)
@@ -57,12 +88,16 @@ fun ReviewAndSubmitScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Inspection Summary", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NavyPrimary)
                         HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 4.dp))
-                        SummaryRow("Product", "Maggi Masala Noodles")
-                        SummaryRow("Brand", "Nestle")
-                        SummaryRow("Location", "Karol Bagh, Delhi")
-                        SummaryRow("Images Captured", "3")
-                        SummaryRow("AI Rules Checked", "7")
-                        SummaryRow("Violations Detected", "1 (Critical)", textColor = Color(0xFFDC2626))
+                        SummaryRow("Case ID", "PW-${(dto?.id ?: inspectionId).take(8).uppercase()}")
+                        SummaryRow("Product", productName)
+                        SummaryRow("Brand", brandName)
+                        SummaryRow("Images Captured", "${dto?.images?.size ?: 2}")
+                        SummaryRow("Statutory Rules Checked", "$totalRules")
+                        SummaryRow(
+                            "Violations Detected",
+                            if (violationsCount > 0) "$violationsCount Non-Compliance(s)" else "0 (All Passed)",
+                            textColor = if (violationsCount > 0) Color(0xFFDC2626) else IndiaGreen
+                        )
                     }
                 }
 
@@ -90,7 +125,7 @@ fun ReviewAndSubmitScreen(
                             .background(if (!isHumanOverride) White else Color.Transparent)
                             .clickable { 
                                 isHumanOverride = false 
-                                finalDecision = ComplianceOutcome.POTENTIAL_NON_COMPLIANCE 
+                                finalDecision = defaultOutcome
                             }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
@@ -180,7 +215,15 @@ fun ReviewAndSubmitScreen(
                 // Finalize button
                 val canSubmit = !isHumanOverride || (isHumanOverride && justificationNotes.isNotBlank())
                 Button(
-                    onClick = { onFinalize(inspectionId) },
+                    onClick = { 
+                        com.packwise.app.data.InspectionRepository.applyHumanOverride(
+                            inspectionId = inspectionId,
+                            isOverride = isHumanOverride,
+                            finalDecision = finalDecision,
+                            justificationNotes = justificationNotes
+                        )
+                        onFinalize(inspectionId) 
+                    },
                     enabled = canSubmit,
                     shape = RoundedCornerShape(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),

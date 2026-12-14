@@ -96,6 +96,14 @@ data class OfficerProfile(
 )
 
 @androidx.compose.runtime.Immutable
+data class HumanOverrideData(
+    val isOverride: Boolean = false,
+    val finalDecision: ComplianceOutcome = ComplianceOutcome.NO_POTENTIAL_VIOLATIONS,
+    val justificationNotes: String = "",
+    val timestamp: String = "",
+)
+
+@androidx.compose.runtime.Immutable
 data class InspectionItem(
     val id: String,
     val inspectionNumber: String,
@@ -113,6 +121,8 @@ data class InspectionItem(
     val pendingAdjudicationCount: Int = 0,
     val hasReport: Boolean = false,
     val syncState: SyncState = SyncState.SYNCED,
+    val isHumanOverridden: Boolean = false,
+    val humanOverrideNotes: String? = null,
 )
 
 @androidx.compose.runtime.Immutable
@@ -208,15 +218,15 @@ data class PendingAction(
 object MockData {
 
     var currentOfficer = OfficerProfile(
-        officerId = "DOCA-INSP-901",
-        fullName = "Jatin Watwani",
-        designation = "Inspector (Legal Metrology)",
-        zone = "Northern Zone — Delhi HQ",
+        officerId = "LMO-MH-4081",
+        fullName = "Officer A. K. Sharma",
+        designation = "Legal Metrology Inspector (Senior Grade)",
+        zone = "Maharashtra Division — Pune HQ",
         role = OfficerRole.INSPECTOR,
-        email = "jatin.w@niyamak.gov.in",
-        phone = "+91 98765 43210",
-        lastLoginAt = "2026-09-20T10:00:00",
-        previousLoginAt = "2026-09-19T14:30:00",
+        email = "ak.sharma@legalmetrology.gov.in",
+        phone = "+91 98230 45678",
+        lastLoginAt = "2026-10-02T10:00:00",
+        previousLoginAt = "2026-10-01T16:30:00",
     )
 
     val dashboardStats = DashboardStats(
@@ -229,18 +239,16 @@ object MockData {
     )
 
     val pendingActions = listOf(
-        PendingAction("insp-002", "NYMK-2026-0002", "Lays Classic Salted", "Net quantity declaration missing unit qualifier", FindingSeverity.CRITICAL),
-        PendingAction("insp-003", "NYMK-2026-0003", "Fortune Sunflower Oil", "MRP font height below statutory minimum", FindingSeverity.WARNING),
+        PendingAction("insp-002", "PW-281E9852", "Sweet Toast", "Net quantity declaration missing unit qualifier", FindingSeverity.CRITICAL),
+        PendingAction("insp-003", "PW-3B44B819", "Milk Toast", "MRP font height below statutory minimum", FindingSeverity.WARNING),
     )
 
     val recentInspections = listOf(
-        InspectionItem("insp-001", "NYMK-2026-0001", "Maggi Masala Noodles", "Nestle", ProductCategory.PACKAGED_FOOD, "Karol Bagh, Delhi", "20 Sep 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Jatin Watwani", imageCount = 3, findingsCount = 6, hasReport = true),
-        InspectionItem("insp-002", "NYMK-2026-0002", "Lays Classic Salted", "PepsiCo", ProductCategory.PACKAGED_FOOD, "Connaught Place, Delhi", "20 Sep 2026", InspectionStatus.ANALYSIS_COMPLETE, ComplianceOutcome.POTENTIAL_NON_COMPLIANCE, officerName = "Jatin Watwani", imageCount = 3, findingsCount = 8, pendingAdjudicationCount = 2),
-        InspectionItem("insp-003", "NYMK-2026-0003", "Fortune Sunflower Oil", "Adani Wilmar", ProductCategory.PACKAGED_FOOD, "Sector 18, Gurgaon", "20 Sep 2026", InspectionStatus.ANALYSIS_COMPLETE, ComplianceOutcome.NEEDS_MANUAL_VERIFICATION, officerName = "Jatin Watwani", imageCount = 2, findingsCount = 7, pendingAdjudicationCount = 1),
-        InspectionItem("insp-004", "NYMK-2026-0004", "Amul Butter", "Amul", ProductCategory.PACKAGED_FOOD, "Gurgaon", "19 Sep 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Jatin Watwani", imageCount = 3, findingsCount = 6, hasReport = true),
-        InspectionItem("insp-005", "NYMK-2026-0005", "Dove Shampoo", "HUL", ProductCategory.HOUSEHOLD_PERSONAL_CARE, "Dwarka, Delhi", "19 Sep 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Jatin Watwani", imageCount = 3, findingsCount = 5, hasReport = true),
-        InspectionItem("insp-006", "NYMK-2026-0006", "Tata Salt", "Tata Consumer", ProductCategory.PACKAGED_FOOD, "Noida", "18 Sep 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Jatin Watwani", imageCount = 3, findingsCount = 6, hasReport = true),
-        InspectionItem("insp-007", "NYMK-2026-0007", "Parle-G Biscuits", "Parle", ProductCategory.PACKAGED_FOOD, "Lajpat Nagar, Delhi", "18 Sep 2026", InspectionStatus.COMPLETED, ComplianceOutcome.POTENTIAL_NON_COMPLIANCE, officerName = "Jatin Watwani", imageCount = 3, findingsCount = 7, hasReport = true),
+        InspectionItem("insp-001", "PW-281E9852", "Sweet Toast", "Kwality", ProductCategory.PACKAGED_FOOD, "Pune Market Yard", "02 Oct 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Officer A. K. Sharma", imageCount = 2, findingsCount = 3, hasReport = true),
+        InspectionItem("insp-002", "PW-3B44B819", "Milk Toast", "Kwality", ProductCategory.PACKAGED_FOOD, "Hadapsar, Pune", "02 Oct 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Officer A. K. Sharma", imageCount = 2, findingsCount = 4, hasReport = true),
+        InspectionItem("insp-003", "PW-C9D17439", "Daily Shine Shampoo", "Dove", ProductCategory.HOUSEHOLD_PERSONAL_CARE, "Shivajinagar, Pune", "01 Oct 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Officer A. K. Sharma", imageCount = 1, findingsCount = 2, hasReport = true),
+        InspectionItem("insp-004", "PW-8472AF10", "Total Care Toothpaste", "Colgate", ProductCategory.HOUSEHOLD_PERSONAL_CARE, "Kothrud, Pune", "01 Oct 2026", InspectionStatus.COMPLETED, ComplianceOutcome.POTENTIAL_NON_COMPLIANCE, officerName = "Officer A. K. Sharma", imageCount = 2, findingsCount = 5, hasReport = true),
+        InspectionItem("insp-005", "PW-1093BA44", "2-Minute Masala Noodles", "Maggi", ProductCategory.PACKAGED_FOOD, "Deccan Gymkhana, Pune", "30 Sep 2026", InspectionStatus.COMPLETED, ComplianceOutcome.NO_POTENTIAL_VIOLATIONS, officerName = "Officer A. K. Sharma", imageCount = 3, findingsCount = 6, hasReport = true),
     )
 
     val sampleDeclarations = listOf(
@@ -286,4 +294,11 @@ object MockData {
         ListingComparison("Country of Origin", "India", "India", true),
         ListingComparison("Consumer Care", "1800-103-1947", "Not Listed", false),
     )
+}
+
+sealed class ServerSyncStatus {
+    object Idle : ServerSyncStatus()
+    object Syncing : ServerSyncStatus()
+    data class Connected(val url: String, val count: Int) : ServerSyncStatus()
+    data class Error(val message: String) : ServerSyncStatus()
 }

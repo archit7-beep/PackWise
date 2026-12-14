@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Person
@@ -185,7 +186,39 @@ fun LoginScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Demo Fill Button (Auto-fill INSPEC and demo)
+        OutlinedButton(
+            onClick = {
+                officerId = "INSPEC"
+                password = "demo"
+                errorMessage = null
+            },
+            shape = RoundedCornerShape(50.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD97706)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color(0xFFFFFBEB),
+                contentColor = Color(0xFF92400E)
+            ),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = Color(0xFFD97706),
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "DEMO FILL",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF92400E)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         // Sign Up text
         Row(

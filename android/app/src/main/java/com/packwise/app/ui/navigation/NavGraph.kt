@@ -133,7 +133,7 @@ fun PackWiseNavGraph() {
                     inspectionId = id,
                     onAnalysisComplete = { inspId ->
                         navController.navigate("extracted_declarations/$inspId") {
-                            popUpTo("capture_images/$inspId") { inclusive = true }
+                            popUpTo("dashboard") { inclusive = false }
                         }
                     }
                 )
@@ -146,8 +146,12 @@ fun PackWiseNavGraph() {
                 val id = backStackEntry.arguments?.getString("id") ?: ""
                 ExtractedDeclarationsScreen(
                     inspectionId = id,
-                    onBack = { navController.popBackStack() },
-                    onProceedToFindings = { inspId -> navController.navigate("review_submit/$inspId") }
+                    onBack = { 
+                        navController.navigate("dashboard") {
+                            popUpTo("dashboard") { inclusive = true }
+                        }
+                    },
+                    onProceedToFindings = { inspId -> navController.navigate("findings/$inspId") }
                 )
             }
             
@@ -160,7 +164,12 @@ fun PackWiseNavGraph() {
                     inspectionId = id,
                     onBack = { navController.popBackStack() },
                     onEvidenceReview = { inspId, findingId -> navController.navigate("evidence_review/$inspId/$findingId") },
-                    onProceedToReview = { inspId -> navController.navigate("review_submit/$inspId") }
+                    onProceedToReview = { inspId -> navController.navigate("review_submit/$inspId") },
+                    onPushToCommandNode = { _ ->
+                        navController.navigate("dashboard") {
+                            popUpTo("dashboard") { inclusive = true }
+                        }
+                    }
                 )
             }
 
@@ -205,7 +214,8 @@ fun PackWiseNavGraph() {
                 val id = backStackEntry.arguments?.getString("id") ?: ""
                 InspectionDetailScreen(
                     inspectionId = id,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onNavigateToReport = { inspId -> navController.navigate("report_preview/$inspId") }
                 )
             }
 

@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
+import com.packwise.app.data.InspectionRepository
+
 @Composable
 fun AnalyzingScreen(
     inspectionId: String = "",
@@ -26,33 +28,49 @@ fun AnalyzingScreen(
     val deepBlue = Color(0xFF003366)
     val slateGrey = Color(0xFF64748B)
 
-    // Dynamic Status Loop
-    val statusMessages = listOf(
-        "Optimizing captured assets...",
-        "Running OCR engine analysis...",
-        "Cross-referencing compliance rules...",
-        "Compiling structural verification report..."
-    )
-    var currentStatusIndex by remember { mutableIntStateOf(0) }
+    var currentStatusMessage by remember { mutableStateOf("Connecting to PackWise engine...") }
+    var currentProgressPercent by remember { mutableIntStateOf(15) }
 
-    LaunchedEffect(Unit) {
-        for (i in statusMessages.indices) {
-            currentStatusIndex = i
-            delay(1200) // Stay on each message for 1.2s
+    LaunchedEffect(inspectionId) {
+        if (inspectionId.isNotBlank() && !inspectionId.startsWith("mock") && !inspectionId.startsWith("insp-") && !inspectionId.startsWith("insp_offline_")) {
+            // Live backend polling
+            InspectionRepository.pollInspectionUntilComplete(
+                inspectionId = inspectionId,
+                onProgress = { stage, progress ->
+                    currentStatusMessage = stage
+                    currentProgressPercent = progress
+                }
+            )
+            delay(400)
+            onAnalysisComplete(inspectionId)
+        } else {
+            // Mock simulation loop
+            val statusMessages = listOf(
+                "Optimizing captured assets...",
+                "Running OCR engine analysis...",
+                "Cross-referencing compliance rules...",
+                "Compiling structural verification report..."
+            )
+            for (i in statusMessages.indices) {
+                currentStatusMessage = statusMessages[i]
+                currentProgressPercent = (i + 1) * 25
+                delay(1200)
+            }
+            delay(400)
+            onAnalysisComplete(inspectionId.ifBlank { "insp-001" })
         }
-        delay(500)
-        onAnalysisComplete(inspectionId)
     }
 
     // Pulse Effect for Logo
-    val infiniteTransition = rememberInfiniteTransition()
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val scale by infiniteTransition.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
             animation = tween(1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
-        )
+        ),
+        label = "scale"
     )
 
     Box(
@@ -111,7 +129,7 @@ fun AnalyzingScreen(
             Spacer(modifier = Modifier.height(6.dp))
             
             Text(
-                text = statusMessages[currentStatusIndex],
+                text = currentStatusMessage,
                 color = slateGrey,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Normal

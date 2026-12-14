@@ -19,6 +19,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.packwise.app.data.MockData
+import com.packwise.app.data.DeclarationField
+import com.packwise.app.data.InspectionRepository
 import com.packwise.app.ui.components.NiyamakAppHeader
 import com.packwise.app.ui.theme.*
 
@@ -28,7 +30,23 @@ fun ExtractedDeclarationsScreen(
     onBack: () -> Unit = {},
     onProceedToFindings: (String) -> Unit = {},
 ) {
-    val declarations = remember { mutableStateListOf(*MockData.sampleDeclarations.toTypedArray()) }
+    val cachedDto = remember(inspectionId) { InspectionRepository.getCachedInspection(inspectionId) }
+    val initialList = remember(cachedDto) {
+        if (cachedDto != null) InspectionRepository.mapDtoToDeclarations(cachedDto)
+        else emptyList()
+    }
+    val declarations = remember { mutableStateListOf<DeclarationField>().apply { addAll(initialList) } }
+
+    LaunchedEffect(inspectionId) {
+        if (cachedDto == null && inspectionId.isNotBlank() && !inspectionId.startsWith("insp-")) {
+            val res = InspectionRepository.fetchInspectionById(inspectionId)
+            if (res.isSuccess) {
+                declarations.clear()
+                declarations.addAll(InspectionRepository.mapDtoToDeclarations(res.getOrNull()!!))
+            }
+        }
+    }
+
     var activeFilter by remember { mutableStateOf("ALL") }
 
     val filteredDeclarations = when (activeFilter) {
@@ -207,6 +225,7 @@ fun ExtractedDeclarationsScreen(
                                                 if (index != -1) {
                                                     declarations[index] = decl.copy(extractedValue = editValue, confidence = 0.95f)
                                                 }
+                                                InspectionRepository.updateDeclarationField(inspectionId, decl.id, editValue)
                                                 isExpanded = false
                                             },
                                             shape = RoundedCornerShape(8.dp),

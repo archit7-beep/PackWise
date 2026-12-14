@@ -25,7 +25,16 @@ fun InspectionsListScreen(
     onInspectionClick: (String) -> Unit = {},
     onNewInspection: () -> Unit = {},
 ) {
-    val inspections = MockData.recentInspections
+    val liveInspections by InspectionRepository.inspections.collectAsState()
+    val isPreloading by InspectionRepository.isPreloading.collectAsState()
+    
+    LaunchedEffect(Unit) {
+        if (liveInspections.isEmpty()) {
+            InspectionRepository.fetchAllInspections()
+        }
+    }
+
+    val inspections = liveInspections
     var searchQuery by remember { mutableStateOf("") }
     var selectedChip by remember { mutableStateOf("all") }
 
@@ -120,7 +129,15 @@ fun InspectionsListScreen(
 
             // Inspections list
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (filtered.isEmpty()) {
+                if (isPreloading && liveInspections.isEmpty()) {
+                    com.packwise.app.ui.components.SyncingPill(
+                        message = "Loading from Legal Metrology Portal...",
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp)
+                    )
+                    repeat(6) {
+                        com.packwise.app.ui.components.ShimmerInspectionItem()
+                    }
+                } else if (filtered.isEmpty()) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxWidth().padding(32.dp),

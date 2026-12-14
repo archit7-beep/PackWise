@@ -42,19 +42,40 @@ private val BlueLight = Color(0xFFEEF3FF)
 
 @Composable
 fun DashboardScreen(
+    viewModel: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
     onNewInspection: () -> Unit = {},
     onInspectionClick: (String) -> Unit = {},
     onViewAllInspections: () -> Unit = {},
 ) {
     val profile = MockData.currentOfficer
-    val stats = MockData.dashboardStats
-    
+    val recentInspections by viewModel.recentInspections.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    val totalScans = recentInspections.size
+    val flaggedCount = recentInspections.count { 
+        it.overallOutcome == ComplianceOutcome.POTENTIAL_NON_COMPLIANCE || it.findingsCount > 0 
+    }
+    val compliantCount = recentInspections.count { 
+        it.overallOutcome == ComplianceOutcome.NO_POTENTIAL_VIOLATIONS || (it.overallOutcome != ComplianceOutcome.POTENTIAL_NON_COMPLIANCE && it.findingsCount == 0)
+    }
+    val complianceRate = if (totalScans > 0) {
+        Math.round((compliantCount.toFloat() / totalScans) * 100)
+    } else {
+        100
+    }
+
+    val isInitialLoading = isLoading && recentInspections.isEmpty()
+
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good Morning,"
             in 12..16 -> "Good Afternoon,"
             else -> "Good Evening,"
         }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
     }
 
     val topColor = com.packwise.app.ui.theme.NavyPrimary
@@ -67,8 +88,6 @@ fun DashboardScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
-
-
                 // The Content that sits over the scrolling wave
                 Column(
                     modifier = Modifier.fillMaxWidth()
@@ -125,15 +144,54 @@ fun DashboardScreen(
                         )
                         Text(
                             text = profile.fullName,
-                            fontSize = 32.sp,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             modifier = Modifier.padding(top = 4.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(24.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        // Grid Cards
+                        // Live Cloud Sync Status Pill
+                        val serverStatus by viewModel.serverStatus.collectAsState()
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = when (serverStatus) {
+                                is ServerSyncStatus.Connected -> Color.White.copy(alpha = 0.2f)
+                                is ServerSyncStatus.Syncing -> Color(0xFF38BDF8).copy(alpha = 0.25f)
+                                is ServerSyncStatus.Error -> Color(0xFFEF4444).copy(alpha = 0.25f)
+                                else -> Color.White.copy(alpha = 0.15f)
+                            },
+                            modifier = Modifier.clickable { viewModel.refresh() }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = when (val s = serverStatus) {
+                                        is ServerSyncStatus.Connected -> "🟢 Cloud Online (${s.count} Cases Synced)"
+                                        is ServerSyncStatus.Syncing -> "🔄 Connecting to Cloud Server..."
+                                        is ServerSyncStatus.Error -> "⚠️ Offline: ${s.message.take(28)} • Tap ↻"
+                                        else -> "⚡ Tap to Sync Cloud Backend"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Refresh",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        // Grid Cards (4 Stat Boxes)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -141,8 +199,8 @@ fun DashboardScreen(
                             // Completed Scans (Purple)
                             GridCard(
                                 title = "Total Scans",
-                                value = stats.completed.toString(),
-                                subtitle = "Completed",
+                                value = if (isInitialLoading) "..." else totalScans.toString(),
+                                subtitle = "Live Audits",
                                 bgColor = PurpleLight,
                                 iconBgColor = PurplePrimary,
                                 iconColor = Color.White,
@@ -153,8 +211,8 @@ fun DashboardScreen(
                             // Non-Compliant (Orange)
                             GridCard(
                                 title = "Flagged",
-                                value = stats.nonCompliant.toString(),
-                                subtitle = "Issues Found",
+                                value = if (isInitialLoading) "..." else flaggedCount.toString(),
+                                subtitle = "Violations Found",
                                 bgColor = OrangeLight,
                                 iconBgColor = OrangeIconBg,
                                 iconColor = OrangeIcon,
@@ -172,7 +230,7 @@ fun DashboardScreen(
                             // Analytics (Green)
                             GridCard(
                                 title = "Compliance",
-                                value = "${stats.complianceRate}%",
+                                value = if (isInitialLoading) "..." else "$complianceRate%",
                                 subtitle = "Pass Rate",
                                 bgColor = GreenLight,
                                 iconBgColor = GreenPrimary.copy(alpha = 0.2f),
@@ -181,15 +239,15 @@ fun DashboardScreen(
                                 modifier = Modifier.weight(1f)
                             )
 
-                            // Saved Drafts (Blue)
+                            // Officer Badge (Blue)
                             GridCard(
-                                title = "Drafts",
-                                value = "2",
-                                subtitle = "Saved",
+                                title = "Officer ID",
+                                value = profile.officerId.takeLast(4),
+                                subtitle = "Maharashtra HQ",
                                 bgColor = BlueLight,
                                 iconBgColor = BluePrimary,
                                 iconColor = Color.White,
-                                icon = Icons.Rounded.Save,
+                                icon = Icons.Rounded.VerifiedUser,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -215,10 +273,60 @@ fun DashboardScreen(
                         
                         Spacer(modifier = Modifier.height(16.dp))
                         
-                        // Simplified Recent List
-                        MockData.recentInspections.take(4).forEach { inspection ->
-                            com.packwise.app.ui.components.InspectionListItem(item = inspection, onClick = { onInspectionClick(inspection.id) })
-                            Spacer(modifier = Modifier.height(12.dp))
+                        // Live Backend Recent List
+                        if (isLoading && recentInspections.isEmpty()) {
+                            com.packwise.app.ui.components.SyncingPill(
+                                message = "Syncing with Legal Metrology Portal...",
+                                modifier = Modifier.padding(bottom = 12.dp)
+                            )
+                            repeat(4) {
+                                com.packwise.app.ui.components.ShimmerInspectionItem()
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+                        } else if (recentInspections.isEmpty()) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Inbox,
+                                        contentDescription = null,
+                                        tint = TextGray,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        "No inspections recorded yet",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextDark,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        "Start a new scan to audit packaged commodities.",
+                                        fontSize = 12.sp,
+                                        color = TextGray
+                                    )
+                                }
+                            }
+                        } else {
+                            if (isLoading) {
+                                com.packwise.app.ui.components.SyncingPill(
+                                    message = "Updating latest records from cloud...",
+                                    modifier = Modifier.padding(bottom = 12.dp)
+                                )
+                            }
+                            recentInspections.take(5).forEach { inspection ->
+                                com.packwise.app.ui.components.InspectionListItem(
+                                    item = inspection,
+                                    onClick = { onInspectionClick(inspection.id) }
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
                         }
                         
                         Spacer(modifier = Modifier.height(40.dp))

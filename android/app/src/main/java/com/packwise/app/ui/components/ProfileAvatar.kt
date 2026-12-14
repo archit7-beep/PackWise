@@ -26,10 +26,17 @@ fun ProfileAvatar(
     backgroundColor: Color? = null,
     textColor: Color = White,
 ) {
-    val initials = name.split(" ")
-        .take(2)
-        .mapNotNull { it.firstOrNull()?.uppercase() }
-        .joinToString("")
+    val cleanName = name.removePrefix("Officer ").removePrefix("officer ").trim()
+    val initials = if (cleanName.contains("A. K.", ignoreCase = true) || cleanName.contains("A.K", ignoreCase = true) || name.contains("A. K.", ignoreCase = true)) {
+        "A.K"
+    } else {
+        val parts = cleanName.split(" ").filter { it.isNotBlank() }
+        if (parts.size >= 2) {
+            "${parts[0].first().uppercase()}${parts[1].first().uppercase()}"
+        } else {
+            cleanName.take(2).uppercase()
+        }
+    }
 
     val defaultBgColor = when (role) {
         OfficerRole.INSPECTOR -> NavyPrimary
@@ -48,7 +55,7 @@ fun ProfileAvatar(
         Text(
             text = initials,
             color = textColor,
-            fontSize = (size.value * 0.38f).sp,
+            fontSize = (size.value * (if (initials.length > 2) 0.32f else 0.38f)).sp,
             fontWeight = FontWeight.Bold,
         )
     }

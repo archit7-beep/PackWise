@@ -1,22 +1,25 @@
 package com.packwise.app.ui.screens
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.packwise.app.data.InspectionItem
-import com.packwise.app.data.MockData
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.packwise.app.data.InspectionRepository
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 class HomeViewModel : ViewModel() {
-    private val _recentInspections = MutableStateFlow<List<InspectionItem>>(emptyList())
-    val recentInspections: StateFlow<List<InspectionItem>> = _recentInspections.asStateFlow()
+    val recentInspections: StateFlow<List<InspectionItem>> = InspectionRepository.inspections
+    val isLoading: StateFlow<Boolean> = InspectionRepository.isPreloading
+    val serverStatus = InspectionRepository.serverSyncStatus
 
     init {
-        loadRecentInspections()
+        refresh()
     }
 
-    private fun loadRecentInspections() {
-        // Mock loading from repository (no DB to avoid backend setup)
-        _recentInspections.value = MockData.recentInspections
+    fun refresh() {
+        viewModelScope.launch {
+            InspectionRepository.fetchAllInspections()
+        }
     }
 }
+
