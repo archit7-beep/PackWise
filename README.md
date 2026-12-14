@@ -12,14 +12,16 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/archit7-beep/PackWise/releases/tag/v1.1"><img src="https://img.shields.io/badge/Release-v1.1%20Niyamak%20APK-FF2500?style=flat-square" alt="Release v1.1" /></a>
   <a href="https://doi.org/10.5281/zenodo.23166427"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23166427.svg" alt="DOI" /></a>
+  <a href="#sih-2026--ps-26034"><img src="https://img.shields.io/badge/SIH%202026-PS--26034%20%7C%20Team%20Claude's%20Plan-4c63c7?style=flat-square" alt="SIH 2026 PS-26034" /></a>
 </p>
 
 <p align="center">
   <a href="https://packwise5.netlify.app">Live Web Portal</a> ·
-  <a href="https://doi.org/10.5281/zenodo.23166427">Research Paper (Zenodo)</a> ·
+  <a href="https://github.com/archit7-beep/PackWise/releases/download/v1.1/Niyamak.apk">Download Niyamak APK (v1.1)</a> ·
+  <a href="https://doi.org/10.5281/zenodo.23166427">Research Paper</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/overview/architecture.md">Architecture</a> ·
   <a href="docs/development/setup-and-testing.md">Setup &amp; Testing</a>
 </p>
 
@@ -44,6 +46,16 @@ The system separates three responsibilities that are often mixed together in gen
 1. **Extraction (`OCR` + `VLM`):** PaddleOCR, regex-based NLP, and Google Gemini inspect multi-angle packaging photos and extract candidate field values with confidence scores.
 2. **Evaluation (`YAML Rule Engine`):** Versioned deterministic rules evaluate those extracted fields against Legal Metrology (Packaged Commodities) Rules, 2011 without delegating pass/fail authority to an LLM.
 3. **Adjudication (`Human-in-the-Loop`):** Field officers and supervisors inspect the source panels, confirm or dismiss flagged violations, assign follow-ups, and issue QR-verified PDF notices.
+
+---
+
+## Niyamak Android Release (`v1.1`)
+
+Prebuilt field APKs are distributed via GitHub Releases rather than tracked inside the Git tree.
+
+| Artifact | Version | Size | Checksum (`SHA-256`) | Download |
+| :--- | :--- | :--- | :--- | :--- |
+| **`Niyamak.apk`** | `v1.1` | `23.8 MB` | `58295100cb8a50e00a94b5a655a8095b82a4a4a7cb9fedb34b6bdfc703f8f7f2` | [Download APK](https://github.com/archit7-beep/PackWise/releases/download/v1.1/Niyamak.apk) · [Release Notes](https://github.com/archit7-beep/PackWise/releases/tag/v1.1) |
 
 ---
 
@@ -177,6 +189,23 @@ The system design, multimodal observation reconciliation, and evidence-grounded 
 | **Backend (`backend/`)** | Python 3.11+, FastAPI, SQLAlchemy (async), Alembic, Pydantic v2, Gunicorn + Uvicorn |
 | **Vision &amp; AI** | PaddleOCR (`PP-OCRv3`), Tesseract, OpenCV, YOLOv8n (`ultralytics`), Google Gemini, Groq |
 | **Storage &amp; Docs** | PostgreSQL (`asyncpg`), Supabase Storage, Playwright Chromium, Jinja2, `qrcode` |
+
+---
+
+## SIH 2026 · PS-26034
+
+PackWise and Niyamak were engineered by **Team Claude's Plan** (*PES Modern College of Engineering, Pune*) as the system implementation for **Smart India Hackathon (SIH) 2026 — Problem Statement `PS-26034`**.
+
+Field enforcement under the Legal Metrology Act fails when compliance tools either rely purely on manual inspection or delegate legal judgment to opaque vision models. Our approach pairs multi-panel mobile evidence capture with a deterministic, versioned rule engine so inspectors get speed in the field without giving up auditability in court or statutory proceedings.
+
+| Member | Subsystem Ownership |
+| :--- | :--- |
+| **Archit Sali** | Tech Lead, Backend Architecture &amp; AI Pipeline |
+| **Jatin Watwani** | ML / NLP Extraction &amp; Field Reconciliation |
+| **Pranav Dongardive** | Computer Vision &amp; Dual-Engine OCR |
+| **Pradnya Narawade** | Statutory Rule Engine &amp; Compliance QA |
+| **Karunnya Pachpole** | Web Portal &amp; Officer/Supervisor UI |
+| **Ajinkya Bhalerao** | DevOps, Containers &amp; Verification Testing |
 
 ---
 
