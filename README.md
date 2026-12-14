@@ -1,357 +1,206 @@
-# PackWise
+<p align="center">
+  <a href="https://packwise5.netlify.app">
+    <img src="frontend/public/pw-logo.png" alt="PackWise" width="72" />
+  </a>
+</p>
 
-PackWise analyzes images of packaged food products and extracts labeling information to help evaluate compliance with applicable Indian packaged-food labeling requirements.
+<h1 align="center">PackWise · Niyamak</h1>
 
-By automating package-label analysis, PackWise helps manufacturers, regulatory inspectors, and quality assurance teams quickly identify missing, incorrect, or non-compliant packaging declarations before products reach the market.
+<p align="center">
+  Legal Metrology inspection and packaging compliance platform for India's<br />
+  <strong>Legal Metrology Act, 2009</strong> and <strong>Packaged Commodities Rules, 2011</strong>.
+</p>
 
-![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)
-![Next.js](https://img.shields.io/badge/Next.js-16.3-black.svg)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688.svg)
+<p align="center">
+  <a href="https://doi.org/10.5281/zenodo.23166427"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.23166427.svg" alt="DOI" /></a>
+</p>
+
+<p align="center">
+  <a href="https://packwise5.netlify.app">Live Web Portal</a> ·
+  <a href="https://doi.org/10.5281/zenodo.23166427">Research Paper (Zenodo)</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/overview/architecture.md">Architecture</a> ·
+  <a href="docs/development/setup-and-testing.md">Setup &amp; Testing</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/packwise-hero-dark.gif" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/packwise-hero-light.gif" />
+    <img src="docs/assets/packwise-hero-light.gif" alt="PackWise Live Inspection Pipeline" width="100%" />
+  </picture>
+</p>
 
 ---
 
-## 2. Overview
+## Overview
 
-**What is PackWise?**
-PackWise is a full-stack inspection pipeline. You upload images of a product's packaging (e.g., front, back, nutrition panel), and the system extracts structured data (MRP, Best Before, FSSAI license, Net Quantity, etc.).
+Checking packaged commodities on the ground requires verifying up to a dozen statutory declarations printed across different sides of a container: maximum retail price, unit sale price, net quantity in standard metric units, manufacture and expiry dates, manufacturer or importer address, consumer care contact, country of origin, and FSSAI licensing.
 
-**Who is it for?**
-- Regulatory Inspectors auditing products.
-- Quality Assurance (QA) teams verifying label compliance.
-- Food manufacturers ensuring their packaging meets statutory requirements.
+**PackWise** (together with **Niyamak**, its native Android field app) automates label reading and evidence organization for field officers and supervisors while keeping enforcement decisions deterministic and human-reviewed.
 
-**Why is this useful?**
-Manual inspection of dense, curved, or small text on packaging is error-prone and time-consuming. PackWise automates the extraction and validates the data against deterministic regulatory rules instantly.
+The system separates three responsibilities that are often mixed together in generic vision demos:
+
+1. **Extraction (`OCR` + `VLM`):** PaddleOCR, regex-based NLP, and Google Gemini inspect multi-angle packaging photos and extract candidate field values with confidence scores.
+2. **Evaluation (`YAML Rule Engine`):** Versioned deterministic rules evaluate those extracted fields against Legal Metrology (Packaged Commodities) Rules, 2011 without delegating pass/fail authority to an LLM.
+3. **Adjudication (`Human-in-the-Loop`):** Field officers and supervisors inspect the source panels, confirm or dismiss flagged violations, assign follow-ups, and issue QR-verified PDF notices.
 
 ---
 
-## 3. How PackWise Works
+## Platform Surfaces
 
-PackWise uses a robust, deterministic-first orchestration pipeline:
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>Niyamak Android App</h3>
+      <p>Built in Kotlin and Jetpack Compose for on-site market and warehouse inspections.</p>
+      <ul>
+        <li>Multi-angle capture (front, back, base, nutrition panels)</li>
+        <li>Cloudflare default routing with silent Netlify failover</li>
+        <li>Offline inspection fallback when mobile data drops</li>
+        <li>Case history, findings breakdown, and report previews</li>
+      </ul>
+      <p><a href="docs/subsystems/android-app.md">Android internals →</a></p>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Officer &amp; Supervisor Web</h3>
+      <p>Built with Next.js 16, React 19, and Tailwind CSS v4 for desktop and mobile browsers.</p>
+      <ul>
+        <li><strong>Command Center:</strong> live scan feed and flagged escalations</li>
+        <li><strong>Cases &amp; Evidence:</strong> panel viewer, declarations, disposal guide, PDF export</li>
+        <li><strong>Supervisor Portal:</strong> approve, dismiss, assign, or issue Section 36/37 notices</li>
+        <li><strong>E-Commerce Auditor:</strong> Rule 6(10)/(11) marketplace listing checks</li>
+      </ul>
+      <p><a href="docs/subsystems/web-portal.md">Web portal docs →</a></p>
+    </td>
+    <td width="33%" valign="top">
+      <h3>FastAPI Inspection Backend</h3>
+      <p>Async Python 3.11+ service running parallel computer vision, OCR, and rule evaluation.</p>
+      <ul>
+        <li>YOLOv8n cropping for multi-product group photos</li>
+        <li>PaddleOCR + OpenCV preprocessing + deterministic NLP</li>
+        <li>Gemini VLM panel tagging and structured extraction</li>
+        <li>Playwright PDF reports with SHA-256 image integrity hashes</li>
+      </ul>
+      <p><a href="docs/subsystems/inspection-pipeline.md">Pipeline docs →</a></p>
+    </td>
+  </tr>
+</table>
 
-```text
-Product Image
-      ↓
-Image Preprocessing
-      ↓
-OCR Extraction
-      ↓
-Deterministic NLP Extraction
-      ↓
-Optional LLM Refinement
-      ↓
-Deterministic Compliance Engine
-      ↓
-Optional AI Advisory
-      ↓
-Frontend Dashboard Result
+---
+
+## How an Inspection Runs
+
+```mermaid
+flowchart LR
+    U[Android / Web Upload] --> Q[OpenCV Blur and Size Gate]
+    Q --> Y[YOLOv8n Crop]
+    Y --> OCR[PaddleOCR + Regex NLP]
+    Y --> VLM[Gemini VLM + Panel Tagging]
+    OCR --> REC[Observation Reconciliation]
+    VLM --> REC
+    REC --> ENG[YAML LMPC Rule Engine]
+    ENG --> DB[(PostgreSQL + Supabase)]
+    ENG --> PDF[Officer Review and PDF Notice]
 ```
 
-**Important Architectural Principle:**
-The LLM (Google Gemini) is an **optional enhancement**, not a critical dependency. The system primarily relies on deterministic rules. If the Gemini API times out, exceeds quota, or fails, **the inspection will still complete successfully** using the deterministic extraction and compliance rules.
+1. **Upload & pre-flight gate:** Images (JPEG, PNG, WebP, AVIF up to 10 MB each) pass OpenCV blur and exposure validation before being stored in Supabase Storage and queued for background processing.
+2. **Parallel extraction:** OCR/NLP and Gemini VLM run concurrently with explicit wall-clock timeouts so slow upstream calls do not stall the worker. When VLM is unavailable or times out, the pipeline falls back to deterministic regex extraction.
+3. **Non-commodity scope check:** Flat A4 documents, circulars, flyers, and non-packaged items are identified before package-level rules run (`LMPC-SCOPE-NON-COMMODITY`), preventing false Rule 6 violations on non-products.
+4. **Compliance evaluation:** Active rules loaded from `backend/app/services/compliance/rules/*.yaml` score each field across seven canonical states (`pass`, `fail`, `needs_review`, `exempt`, `not_applicable`, `evidence_insufficient`, `indeterminate`), attaching penalty ranges under Section 36 of the LM Act, 2009.
+5. **Sustainability profiling & reporting:** Commodity metadata is paired with packaging material and disposal guidance, and completed inspections can be exported as official PDF reports or acted on by a supervisor.
 
 ---
 
-## 4. Core Features
+## Research Paper & Citation
 
-PackWise officially supports the following capabilities:
-- **Product Image Upload:** Accepts JPEG, PNG, and WebP images.
-- **Computer Vision & OCR:** Extracts text, handles image orientation, and deskews difficult regions.
-- **Product Information Extraction:**
-  - MRP (Maximum Retail Price)
-  - Net Quantity
-  - Manufacturing / Packing Date
-  - Best Before / Expiry Date
-  - Manufacturer / Packer / Importer Details
-  - Consumer Care Information
-  - FSSAI License Number
-  - Nutrition Information (Energy, Protein, Sugars, Fat, etc.)
-  - Packaging Material / Vegetarian Declarations
-- **Deterministic Compliance Checks:** Hardcoded regulatory rule engine evaluating the presence and format of mandatory fields.
-- **Compliance Scoring:** Resulting in states such as `Passed`, `Violated`, or `Needs Review`.
-- **AI Advisory:** Optional Gemini-powered regulatory insights appended to the report.
-- **Inspection Database:** PostgreSQL-backed history of all previous product inspections.
+The system design, multimodal observation reconciliation, and evidence-grounded compliance boundary are published as an open-access paper on Zenodo:
+
+> **Niyamak: A Human-in-the-Loop Multimodal Framework for Evidence-Grounded Legal Metrology Inspection**
+> Archit Sali, Jatin Watwani, Pranav Dongardive — *PES Modern College of Engineering, Pune* (October 2026)
+> DOI: [10.5281/zenodo.23166427](https://doi.org/10.5281/zenodo.23166427)
+
+### Core Ideas from the Paper
+
+* **Decoupled AI and Legal Authority:** The framework separates extraction from legal verdicts: given multi-angle images `I = {I₁, ..., Iₙ}`, OCR yields `T = O(I)` and VLM yields `V = M(I)`, which are reconciled into structured fields `F = R(T, V)`, evaluated against versioned rules `C = E(F, Gᵥ)`, and finally adjudicated by an officer `D = H(C, Eᵥ)` into confirmed or dismissed findings.
+* **Redundant Recognition:** Retains PaddleOCR and Tesseract observations independently alongside visual VLM context instead of letting one model overwrite partial reads blindly.
+* **Versioned Rule Packs (`Gᵥ`):** Regulatory amendments update the deterministic rule layer without retraining OCR or vision-language models, preserving the exact rule version used for historical inspections.
+* **Evidence Traceability:** Connects every finding along `Inspection → Observation → Evidence → Rule → Finding → Decision`, supporting offline-first field capture in low-connectivity warehouses and mandis.
+
+```bibtex
+@misc{sali_2026_niyamak,
+  author       = {Sali, Archit and Watwani, Jatin and Dongardive, Pranav},
+  title        = {{Niyamak: A Human-in-the-Loop Multimodal Framework for Evidence-Grounded Legal Metrology Inspection}},
+  month        = oct,
+  year         = 2026,
+  publisher    = {Zenodo},
+  doi          = {10.5281/zenodo.23166427},
+  url          = {https://doi.org/10.5281/zenodo.23166427}
+}
+```
 
 ---
 
-## 5. Technology Stack
+## Compliance & Enforcement Scope
 
-| Layer | Technology |
+| Capability | Implementation | Reference |
+| :--- | :--- | :--- |
+| **Mandatory declarations** | Manufacturer/packer/importer address, generic name, net quantity, MRP, MFG/PKD dates, consumer care, country of origin, FSSAI | `mandatory_declarations.yaml`, `additional_declarations.yaml` |
+| **Confidence-gated verdicts** | Low-confidence OCR misses resolve to `needs_review` instead of hard `fail` | [compliance-engine.md](docs/subsystems/compliance-engine.md) |
+| **Rule versioning & self-tests** | Rules include `effective_from`, lifecycle states, and embedded YAML `test_cases` verified at import time | `backend/app/services/compliance/loader.py` |
+| **E-commerce surveillance** | Playwright + DOM audit for marketplace URLs, presets, or raw HTML | `ecommerce_scraper_service.py` |
+| **Metrology assistant** | Guardrailed Groq Q&amp;A endpoint scoped to LMPC rules and live inspection counts | `backend/app/api/routes/chatbot.py` |
+
+---
+
+## API Surface
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/inspections` | Upload 1–5 package photos and start background analysis |
+| `GET` | `/api/v1/inspections` | List inspections with extracted product summaries |
+| `GET` | `/api/v1/inspections/{id}` | Fetch full inspection payload, evidence panels, and rule audit trail |
+| `GET` | `/api/v1/inspections/{id}/report` | Generate and stream an official PDF compliance report |
+| `POST` | `/api/v1/inspections/{id}/supervisor-decision` | Record `APPROVE`, `DISMISS`, `ISSUE_NOTICE`, or `ASSIGN` actions |
+| `POST` | `/api/v1/ecommerce/audit` | Scrape and audit an online product listing against Rule 6(10)/(11) |
+| `POST` | `/api/v1/chatbot` | Query the Legal Metrology compliance assistant |
+| `GET` | `/health` | Service health and CUDA / MPS / CPU hardware telemetry |
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | Next.js 16 / React 19 |
-| **Backend** | FastAPI |
-| **OCR** | EasyOCR / OpenCV (Headless) |
-| **NLP** | Python Deterministic Regex Extraction |
-| **LLM** | Google Gemini (google-genai) |
-| **Database** | PostgreSQL (Supabase) |
-| **Validation** | Pydantic |
-| **Testing** | Pytest |
-| **Frontend Validation** | ESLint / TypeScript |
+| **Android (`android/`)** | Kotlin, Jetpack Compose, Material 3, CameraX, Retrofit, OkHttp, Gson |
+| **Web (`frontend/`)** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Framer Motion, Recharts |
+| **Backend (`backend/`)** | Python 3.11+, FastAPI, SQLAlchemy (async), Alembic, Pydantic v2, Gunicorn + Uvicorn |
+| **Vision &amp; AI** | PaddleOCR (`PP-OCRv3`), Tesseract, OpenCV, YOLOv8n (`ultralytics`), Google Gemini, Groq |
+| **Storage &amp; Docs** | PostgreSQL (`asyncpg`), Supabase Storage, Playwright Chromium, Jinja2, `qrcode` |
 
 ---
 
-## 6. Architecture
-
-```text
-Frontend (Next.js)
-   │
-   ▼
-Backend API (FastAPI)
-   │
-   ├── Image Processing (OpenCV / Pillow)
-   ├── OCR (EasyOCR)
-   ├── NLP (Regex / Deterministic)
-   ├── Compliance Engine (Deterministic Rules)
-   ├── Optional Gemini (LLM Advisory)
-   └── Database (PostgreSQL / asyncpg)
-```
-
-**Backend Service Responsibilities:**
-- **API Router:** Handles uploads, MIME validation, file size limits, and local storage.
-- **PipelineService:** Background task orchestrator that coordinates the linear pipeline independently of the HTTP response.
-- **OCRService:** Executes the heavy EasyOCR text extraction and bounding box detection.
-- **NLPService:** Scans the raw OCR output using deterministic Regex to find expected patterns.
-- **LLMVerificationService:** Optionally refines the data and provides AI advisory.
-- **ComplianceService:** Applies statutory rules to the extracted data to determine violations.
-
----
-
-## 7. Deterministic-First Design
-
-PackWise treats **deterministic processing as the source of truth.** 
-
-```text
-OCR
- ↓
-Deterministic NLP
- ↓
-Deterministic Compliance
-```
-
-The LLM (Gemini) is only used for *optional refinement and advisory*. 
-- **Graceful Degradation:** A Gemini timeout or quota error falls back safely. The inspection does not fail.
-- **Data Protection:** Valid deterministic values (e.g., an explicitly matched MRP) are protected and will not be overwritten by empty or hallucinated LLM output.
-- **Regulatory Authority:** Regulatory decisions (Passed/Violated) are made by the deterministic engine. They are not delegated to the LLM.
-
----
-
-## 8. OCR Pipeline
-
-The OCR pipeline (powered by `EasyOCR` and `cv2`) includes:
-1. **EXIF Correction:** Auto-corrects mobile phone camera orientation.
-2. **Coarse Orientation Normalization:** Evaluates thumbnails to guarantee upright text.
-3. **Morphological Deskewing:** Automatically corrects slant angles up to ±45°.
-4. **CLAHE Contrast Enhancement:** Improves readability on glossy, faded, or poorly lit packaging.
-5. **Targeted Extraction:** Structures the bounding boxes logically (top-to-bottom, left-to-right).
-
-*(Note: Dense package images can increase OCR processing time significantly depending on CPU capabilities.)*
-
----
-
-## 9. Data Extraction
-
-Information is extracted from the raw OCR text using deterministic Regex rules. The system prioritizes concrete matches and preserves the original OCR text as evidence.
-
-For example, the OCR text:
-```text
-BEST BEFORE 6 MONTHS FROM MFG
-```
-Is deterministically extracted as:
-```python
-best_before = "6 MONTHS FROM MFG"
-```
-The system explicitly avoids fabricating or guessing relative calendar dates.
-
----
-
-## 10. FSSAI Detection
-
-FSSAI license numbers are extracted using highly specific regex patterns that look for the 14-digit format starting with `1`, coupled with common prefixes (e.g., `FSSAI Lic. No.`, `fssai`, `Lic No:`). Surrounding context is evaluated to minimize false positives against other numeric strings on the package.
-
----
-
-## 11. Compliance Engine
-
-The Compliance Engine is the authoritative regulatory evaluation layer. It checks the extracted structured data against predefined rules (such as the presence of MRP, Best Before, and Net Quantity).
-
-**Result States:**
-- `Passed`: The requirement was clearly met.
-- `Violated`: The requirement is missing or clearly invalid.
-- `Needs Review`: The data was partially extracted or requires human verification.
-
-*(Note: OCR/NLP confidence ≠ compliance score. PackWise is an analysis tool and does not provide legal certification.)*
-
----
-
-## 12. AI Advisory
-
-Following the deterministic compliance evaluation, an optional Gemini advisory layer is invoked.
-
-```text
-Deterministic Compliance
-        ↓
-Optional AI Advisory
-```
-
-- The advisory provides plain-language explanations of potential violations.
-- It **cannot** automatically override the deterministic compliance state.
-- If Gemini is unavailable, the AI Verification Status simply becomes `UNVERIFIED`, but the deterministic results remain fully visible.
-
----
-
-## 13. Failure Handling
-
-The background pipeline is designed for graceful failure:
-
-```text
-Gemini Success
-    ↓
-Use optional AI result
-
-Gemini Timeout / Quota / Error
-    ↓
-Use deterministic result
-    ↓
-AI Advisory = UNVERIFIED
-```
-
-OCR inference and database interactions are also wrapped in fallback blocks to ensure the backend process does not crash unexpectedly during bulk operations.
-
----
-
-## 14. Project Structure
+## Repository Structure
 
 ```text
 PackWise/
-├── frontend/              # Next.js React application
-├── backend/               # FastAPI Python application
-├── scripts/               # Standalone development/benchmarking scripts
-├── docs/                  # Architecture and context documentation
-├── README.md              # Project documentation
-└── ...
+├── android/          # Niyamak Android field app
+├── backend/          # FastAPI API, OCR/VLM pipeline, YAML compliance rules, Dockerfiles
+├── frontend/         # Next.js web portal (/officer, /supervisor, /dashboard)
+├── docs/             # Architecture, subsystem specs, setup, testing, and deployment guides
+└── scripts/          # Shared development utilities
 ```
 
 ---
 
-## 15. Getting Started
+## Documentation
 
-### Prerequisites
-- Python 3.11+
-- Node.js 20.x
-- npm
-- PostgreSQL (or Supabase)
+For local installation, database migrations, test suites, and Docker/GPU deployment, see the documentation index in [`docs/`](docs/README.md):
 
-### Clone the Repository
-```bash
-git clone <repository-url>
-cd PackWise
-```
-
-### Backend Setup
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-**Environment Variables:**
-Copy `.env.example` to `.env` and configure your keys.
-```bash
-cp .env.example .env
-```
-Required:
-- `DATABASE_URL="postgresql+asyncpg://..."`
-- `GEMINI_API_KEY=your_key_here`
-
-**Database Migrations:**
-```bash
-alembic upgrade head
-```
-
-### Frontend Setup
-```bash
-cd ../frontend
-npm install
-```
-
----
-
-## 16. Running the Project
-
-**Start Backend:**
-```bash
-cd backend
-uvicorn app.main:app --reload
-```
-API available at `http://localhost:8000`.
-
-**Start Frontend:**
-```bash
-cd frontend
-npm run dev
-```
-Dashboard available at `http://localhost:3000`. 
-
-To perform a basic inspection, open the dashboard in your browser and upload package images using the UI.
-
----
-
-## 17. Testing
-
-**Backend Tests & Linting:**
-```bash
-cd backend
-pytest
-ruff check .
-```
-
-**Frontend Build:**
-```bash
-cd frontend
-npm run build
-```
-
----
-
-## 18. API
-
-Key endpoints exposed by the FastAPI backend:
-
-| Method | Path | Purpose |
-| :--- | :--- | :--- |
-| `POST` | `/api/v1/inspections` | Upload images and trigger the background inspection pipeline. |
-| `GET` | `/api/v1/inspections/{inspection_id}` | Retrieve the core inspection details and extracted product data. |
-| `GET` | `/api/v1/inspections/{inspection_id}/ocr` | Retrieve the raw OCR regions and full text evidence. |
-| `GET` | `/api/v1/inspections/{inspection_id}/compliance` | Retrieve the deterministic compliance results and optional AI advisory. |
-
----
-
-## 19. Performance
-
-- **Variable Processing Time:** OCR processing time varies significantly based on image resolution, text density, and CPU performance. Dense package images will increase OCR processing time.
-- The pipeline architecture processes tasks in the background to avoid blocking HTTP requests.
-
----
-
-## 20. Limitations
-
-- **OCR Accuracy:** Highly warped, crushed, or extremely curved packaging can reduce OCR accuracy.
-- **Regulatory Limitations:** PackWise is an assistance tool. It evaluates strict patterns but is not a substitute for official regulatory or legal review.
-
----
-
-## 21. Contributing
-
-We welcome contributions!
-1. Fork the repository.
-2. Create a feature branch.
-3. Make your changes.
-4. Run tests (`pytest`) and verify frontend builds (`npm run build`).
-5. Submit a Pull Request.
-
----
-
-## 22. License
-
-Licensing information is currently not specified.
+* [Architecture Overview](docs/overview/architecture.md)
+* [Inspection Pipeline](docs/subsystems/inspection-pipeline.md)
+* [Compliance Engine](docs/subsystems/compliance-engine.md)
+* [Web Portal](docs/subsystems/web-portal.md)
+* [Android App (Niyamak)](docs/subsystems/android-app.md)
+* [Local Setup &amp; Testing](docs/development/setup-and-testing.md)
+* [Production &amp; GPU Deployment](docs/production/deployment.md)
